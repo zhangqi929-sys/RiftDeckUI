@@ -1,0 +1,25 @@
+## Interface: 30300
+## Title: RiftDeck UI
+## Title-zhCN: 裂隙 UI
+## IconTexture: Interface\AddOns\RiftDeckUI\Media\shared\rift-mark.blp
+## Notes: A combat HUD for Azeroth Survivors Reborn. Type /riftdeck for settings.
+## Notes-zhCN: Azeroth Survivors Reborn 战斗界面。输入 /riftdeck 调整布局。
+## Version: 1.3.1
+## Dependencies: AzerothSurvivorsAPI
+## OptionalDeps: AzerothSurvivorsUI
+## SavedVariables: RiftDeckUIDB
+
+Layouts.lua
+Core\Theme.lua
+Core\Layout.lua
+EncounterUnits.lua
+CombatPanels.lua
+ChatDock.lua
+StatusAuras.lua
+Modules\UnitFrames.lua
+Modules\BossWatch.lua
+Modules\ActionDeck.lua
+Modules\Guides.lua
+Controller.lua
+Settings.lua
+RiftDeckUI.lua
