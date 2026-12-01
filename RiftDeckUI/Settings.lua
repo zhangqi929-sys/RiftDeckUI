@@ -109,7 +109,7 @@ function AW.CreateSettings(ui)
     riftMark:ClearAllPoints()
     riftMark:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, -13)
     Label(panel, L("RiftDeck UI", "裂隙 UI"), 60, 9, "GameFontHighlightLarge")
-    Label(panel, L("Interface settings · v1.3.1", "界面设置 · v1.3.1"), 61, 34, nil, muted)
+    Label(panel, L("Interface settings · v1.3.2", "界面设置 · v1.3.2"), 61, 34, nil, muted)
     local unlock = Button(panel, "", 356, 16, 171, 27, function()
         ui.Edit(not ui.Editing())
     end)
@@ -270,7 +270,7 @@ function AW.CreateSettings(ui)
         function() return state.statsOnTop ~= false end, function(on) state.statsOnTop = on; ui.Refresh() end)
 
     DisplayCard(1, 8, L("Party frames", "联机队友框体"),
-        L("P2 compact vertical teammate orbs.", "P2 紧凑圆环样式，纵向排列显示队友状态。"),
+        L("Compact frames for 5–10 player groups.", "紧凑横条样式，支持 5–10 人小队与团队。"),
         function() return state.party ~= false end, function(on) state.party = on; ui.Refresh() end)
 
     local function AlphaSliderCard(topY, sliderName, titleStr, descStr, key, applyFn)
@@ -445,8 +445,8 @@ function AW.CreateSettings(ui)
     dimensions:SetSize(344, 120)
     dimensions:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, 0)
     local dimensionInfo = Label(dimensions, L("Chat size (UI units)", "聊天面板尺寸（UI 单位）"), 1, 57, "GameFontHighlight")
-    local widthBox = NumberBox(dimensions, L("Width", "宽"), 1, 80, 32, 66)
-    local heightBox = NumberBox(dimensions, L("Height", "高"), 107, 80, 40, 66)
+    local widthBox = NumberBox(dimensions, L("Width", "宽"), 1, 80, 38, 58)
+    local heightBox = NumberBox(dimensions, L("Height", "高"), 104, 80, 42, 58)
     local function SetDimensions(defaults)
         local isMeter = panel.selected and panel.selected.key == "meter"
         local w = defaults and (isMeter and 288 or 370) or tonumber(widthBox:GetText())
@@ -464,8 +464,8 @@ function AW.CreateSettings(ui)
         end
         panel:ReadPosition(true)
     end
-    Button(dimensions, L("Apply size", "应用尺寸"), 221, 80, 62, 25, function() SetDimensions(false) end)
-    Button(dimensions, L("Default", "默认尺寸"), 288, 80, 56, 25, function() SetDimensions(true) end)
+    Button(dimensions, L("Apply", "应用尺寸"), 212, 80, 66, 25, function() SetDimensions(false) end)
+    Button(dimensions, L("Default", "默认尺寸"), 283, 80, 61, 25, function() SetDimensions(true) end)
     widthBox:SetScript("OnEnterPressed", function() SetDimensions(false) end)
     heightBox:SetScript("OnEnterPressed", function() SetDimensions(false) end)
 

@@ -1,4 +1,4 @@
-# RiftDeck UI (v1.3.1)
+# RiftDeck UI (v1.3.2)
 
 RiftDeck UI is a combat HUD for **Azeroth Survivors Reborn** (WoW 3.3.5a client, `## Interface: 30300`). It supports English and Simplified Chinese (`enUS` / `zhCN`) automatically following the game's language setting.
 
@@ -13,7 +13,7 @@ Use `/riftdeck theme <id>` or open `/riftdeck` to switch between the four themes
 - **Titan Astrolabe / 泰坦星穹** (`brass` or `titan`): Forged antique gold, deep teal slate, and arcane astrolabe orb & rings.
 - **Icecrown Runeforge / 冰冠霜铁** (`black` or `frost`): Compact low-profile saronite iron action bridge with frost-blue runes.
 - **Voidwing Covenant / 暗影裂隙** (`dusk` or `void`): Gothic sculpted obsidian wings, central void glass orb, and keystone dash arch with recessed collar charge arcs.
-- **Jade Pavilion / 翠玉仙阙** (`jade`): Imperial celadon jade, dark lacquer, antique gold cloud scrolls, and asymmetric 3+2 gear cabinet.
+- **Jade Pavilion / 翠玉仙阁** (`jade`): Imperial celadon jade, dark lacquer, antique gold cloud scrolls, and asymmetric 3+2 gear cabinet.
 
 ## Highlights
 

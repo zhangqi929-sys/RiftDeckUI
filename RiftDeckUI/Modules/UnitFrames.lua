@@ -360,11 +360,11 @@ end
 local PARTY_MAX_SLOTS, PARTY_SLOT_W, PARTY_SLOT_H, PARTY_STRIDE = 9, 164, 38, 41
 
 local PARTY_PREVIEW = {
-    { name = "圣骑士", class = "PALADIN",     leader = true, hp = .88, pw = .78, shield = .22, icon = "Interface\\Icons\\Ability_Paladin_BeaconOfLight" },
-    { name = "法师",   class = "MAGE",        hp = 0,   pw = 0,  downed = true, share = .65, icon = "Interface\\Icons\\Spell_Frost_FrostBolt02", debuff = "Interface\\Icons\\Spell_Shadow_SoulLeech_3", debuffName = "重伤濒死" },
-    { name = "死骑",   class = "DEATHKNIGHT", hp = .76, pw = .55, shield = .12, icon = "Interface\\Icons\\Spell_DeathKnight_FrostPresence", debuff = "Interface\\Icons\\Spell_Shadow_PlagueCloud", debuffName = "凋零诅咒" },
-    { name = "牧师",   class = "PRIEST",      hp = .92, pw = .81, shield = .16, icon = "Interface\\Icons\\Spell_Holy_PowerWordShield" },
-    { name = "武僧",   class = "MONK",        hp = .95, pw = .70, icon = "Interface\\Icons\\Spell_Nature_Rejuvenation" },
+    { name = L("Paladin", "圣骑士"),    class = "PALADIN",     leader = true, hp = .88, pw = .78, shield = .22, icon = "Interface\\Icons\\Ability_Paladin_BeaconOfLight" },
+    { name = L("Mage", "法师"),         class = "MAGE",        hp = 0,   pw = 0,  downed = true, share = .65, icon = "Interface\\Icons\\Spell_Frost_FrostBolt02", debuff = "Interface\\Icons\\Spell_Shadow_SoulLeech_3", debuffName = L("Mortal Wound", "重伤濒死") },
+    { name = L("Death Knight", "死骑"), class = "DEATHKNIGHT", hp = .76, pw = .55, shield = .12, icon = "Interface\\Icons\\Spell_DeathKnight_FrostPresence", debuff = "Interface\\Icons\\Spell_Shadow_PlagueCloud", debuffName = L("Wither Curse", "凋零诅咒") },
+    { name = L("Priest", "牧师"),       class = "PRIEST",      hp = .92, pw = .81, shield = .16, icon = "Interface\\Icons\\Spell_Holy_PowerWordShield" },
+    { name = L("Monk", "武僧"),         class = "MONK",        hp = .95, pw = .70, icon = "Interface\\Icons\\Spell_Nature_Rejuvenation" },
 }
 
 local function BuildPartySlot(parent, index)

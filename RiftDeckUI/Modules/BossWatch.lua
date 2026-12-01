@@ -132,9 +132,9 @@ function AW.CreateBossWatch()
     end
 
     local guardSummary = CreateFrame("Button", nil, watch)
-    guardSummary:SetSize(48, 24)
-    Texture(guardSummary, "panel-pill", "BACKGROUND", 48, 24)
-    local guardHl = Texture(guardSummary, "panel-pill", "HIGHLIGHT", 48, 24)
+    guardSummary:SetSize(54, 24)
+    Texture(guardSummary, "panel-pill", "BACKGROUND", 54, 24)
+    local guardHl = Texture(guardSummary, "panel-pill", "HIGHLIGHT", 54, 24)
     guardHl:SetBlendMode("ADD")
     guardHl:SetAlpha(.26)
 

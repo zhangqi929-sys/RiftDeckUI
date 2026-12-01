@@ -23,7 +23,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
     titleText:SetText(L("Live stats", "实时属性"))
 
     local pill = CreateFrame("Frame", nil, header)
-    pill:SetSize(54, 17)
+    pill:SetSize(64, 17)
     pill:SetPoint("RIGHT", -6, 0)
     local pillBg = pill:CreateTexture(nil, "BACKGROUND")
     pillBg:SetAllPoints()
@@ -437,7 +437,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
     header:SetScript("OnClick", function()
         expanded = not expanded
         drawer:SetShown(expanded)
-        toggleText:SetText(expanded and L("Collapse −", "收起 −") or L("Details +", "详情 +"))
+        toggleText:SetText(expanded and L("Hide −", "收起 −") or L("Details +", "详情 +"))
         if expanded then
             local sample, native, caps = ReadRunTables()
             RefreshExpanded(sample, native, lastData, caps)
@@ -531,13 +531,13 @@ local METER_PALETTE = {
     heal   = { { .26, .88, .56 }, { .22, .78, .72 }, { .38, .86, .42 }, { .44, .72, .62 }, { .36, .58, .54 } },
 }
 local METER_PREVIEW = {
-    { name = "圣光裁决", dmg = 4820000, dps = 18400, share = 41, icon = "Interface\\Icons\\Spell_Holy_HolyBolt",
+    { name = AW.L("Holy Judgment", "圣光裁决"), dmg = 4820000, dps = 18400, share = 41, icon = "Interface\\Icons\\Spell_Holy_HolyBolt",
       _preview = { hits = 142, crits = 54, total = 4820000, maxHit = 96400, maxCrit = 96400, over = 185000, directAmt = 4820000, periodicAmt = 0, school = 0x02, recentDps = 21600 } },
-    { name = "雷霆风暴", dmg = 3190000, dps = 12180, share = 27, icon = "Interface\\Icons\\Spell_Nature_ThunderClap",
+    { name = AW.L("Thunderstorm", "雷霆风暴"), dmg = 3190000, dps = 12180, share = 27, icon = "Interface\\Icons\\Spell_Nature_ThunderClap",
       _preview = { hits = 210, crits = 63, total = 3190000, maxHit = 48200, maxCrit = 48200, over = 92000, directAmt = 2010000, periodicAmt = 1180000, school = 0x08, recentDps = 13400 } },
-    { name = "炽热射线", dmg = 2150000, dps = 8210,  share = 18, icon = "Interface\\Icons\\Spell_Fire_FlameBolt",
+    { name = AW.L("Searing Beam", "炽热射线"), dmg = 2150000, dps = 8210,  share = 18, icon = "Interface\\Icons\\Spell_Fire_FlameBolt",
       _preview = { hits = 164, crits = 49, total = 2150000, maxHit = 39800, maxCrit = 39800, over = 41000, directAmt = 650000, periodicAmt = 1500000, school = 0x04, recentDps = 7950 } },
-    { name = "自动打击", dmg = 1640000, dps = 6260,  share = 14, icon = "Interface\\Icons\\Ability_Warrior_Cleave",
+    { name = AW.L("Auto Attack", "自动打击"), dmg = 1640000, dps = 6260,  share = 14, icon = "Interface\\Icons\\Ability_Warrior_Cleave",
       _preview = { hits = 318, crits = 98, total = 1640000, maxHit = 18400, maxCrit = 18400, over = 64000, directAmt = 1640000, periodicAmt = 0, school = 0x01, recentDps = 6420 } },
 }
 

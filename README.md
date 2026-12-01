@@ -1,4 +1,4 @@
-# RiftDeck UI (v1.3.1)
+# RiftDeck UI (v1.3.2)
 
 RiftDeck UI is a combat HUD for **Azeroth Survivors Reborn** (WoW 3.3.5a client, `## Interface: 30300`). It supports English and Simplified Chinese (`enUS` / `zhCN`) automatically following the game's language setting.
 
