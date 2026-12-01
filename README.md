@@ -2,6 +2,21 @@
 
 RiftDeck UI is a combat HUD for **Azeroth Survivors Reborn** (WoW 3.3.5a client, `## Interface: 30300`). It supports English and Simplified Chinese (`enUS` / `zhCN`) automatically following the game's language setting.
 
+## Screenshots
+
+![Titan Astrolabe (brass) — Gilded bronze combat HUD in Blackwing Descent](docs/screenshots/theme-titan.jpg)
+*Titan Astrolabe (`brass`) / 泰坦星穹 — 黑翼血环实战界面与鎏金古铜主题*
+
+| Icecrown Runeforge (`black`) / 冰冠霜铁 | Voidwing Covenant (`dusk`) / 暗影裂隙 |
+| :---: | :---: |
+| ![Icecrown Runeforge (black)](docs/screenshots/theme-icecrown.jpg) | ![Voidwing Covenant (dusk)](docs/screenshots/theme-voidwing.jpg) |
+| 巨龙之魂实战界面与战斗统计 | 冰冠堡垒实战界面、黑曜雕翼动作条与裂隙提示 |
+
+| Jade Pavilion (`jade`) / 翠玉仙阁 | `/riftdeck` Settings (v1.3.1) / 界面设置 |
+| :---: | :---: |
+| ![Jade Pavilion (jade)](docs/screenshots/theme-jade.jpg) | ![RiftDeck UI Settings (v1.3.1)](docs/screenshots/settings-panel.jpg) |
+| 温润青玉与鎏金云纹战斗界面 | 内置四套主题一键切换与框体解锁 |
+
 ## Install
 
 - **In-game AddOns window**: Search and install **RiftDeck UI** once listed in the community catalog.
@@ -13,7 +28,7 @@ Use `/riftdeck theme <id>` or open `/riftdeck` to switch between the four themes
 - **Titan Astrolabe / 泰坦星穹** (`brass` or `titan`): Forged antique gold, deep teal slate, and arcane astrolabe orb & rings.
 - **Icecrown Runeforge / 冰冠霜铁** (`black` or `frost`): Compact low-profile saronite iron action bridge with frost-blue runes.
 - **Voidwing Covenant / 暗影裂隙** (`dusk` or `void`): Gothic sculpted obsidian wings, central void glass orb, and keystone dash arch with recessed collar charge arcs.
-- **Jade Pavilion / 翠玉仙阙** (`jade`): Imperial celadon jade, dark lacquer, antique gold cloud scrolls, and asymmetric 3+2 gear cabinet.
+- **Jade Pavilion / 翠玉仙阁** (`jade`): Imperial celadon jade, dark lacquer, antique gold cloud scrolls, and asymmetric 3+2 gear cabinet.
 
 ## Highlights
 
