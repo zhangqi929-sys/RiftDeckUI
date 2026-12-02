@@ -561,7 +561,7 @@ local function ApplySize(module, value)
     local frame = module.frame
     if not frame or module.native then return end
     local base = AW.defaultBaseScales and AW.defaultBaseScales[module.key] or 1
-    local mult = (module.key == "settings") and 1 or GlobalScaleFactor()
+    local mult = (module.key == "settings" or frame.positionParent ~= nil) and 1 or GlobalScaleFactor()
     local scale = (value / 100) * base * mult
     if module.key == "skills" then
         scale = .504 * scale * math.min(UIParent:GetWidth() / 1280, UIParent:GetHeight() / 720)
