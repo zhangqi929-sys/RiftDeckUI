@@ -646,8 +646,8 @@ local function ApplyLayoutPreset(presetId)
     if not settings or not preset then return false end
     settings.preset = presetId
     settings.globalScale = preset.globalScale or 100
-    settings.chatWidth = preset.chatWidth or 360
-    settings.chatHeight = preset.chatHeight or 160
+    settings.chatWidth = preset.chatWidth or 370
+    settings.chatHeight = preset.chatHeight or 180
     settings.meterWidth = 288
     settings.meterHeight = 176
     settings.sizes = settings.sizes or {}

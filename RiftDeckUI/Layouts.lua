@@ -97,8 +97,8 @@ AW.edgePanelKeys = {
 AW.layoutPresets = {
     default = {
         globalScale = 100,
-        chatWidth = 360,
-        chatHeight = 160,
+        chatWidth = 370,
+        chatHeight = 180,
         sizes = {},
         positions = {},
     },

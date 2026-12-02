@@ -777,6 +777,8 @@ watcher:SetScript("OnEvent", function(_, event, name)
         if AW.active then Switch(false) end
     elseif event == "DISPLAY_SIZE_CHANGED" and AW.settings then
         AW.RefreshViewport()
+        RT.lastWatchAvoid = nil
+        SyncWatchAvoidance(true)
     end
 end)
 
