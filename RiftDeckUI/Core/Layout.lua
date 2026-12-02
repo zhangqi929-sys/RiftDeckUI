@@ -62,7 +62,22 @@ local function Position(frame)
         if not frame.positionParent then
             local width, height = UIParent:GetWidth(), UIParent:GetHeight()
             if saved.width and saved.height then
-                x, y = x * width / saved.width, y * height / saved.height
+                if width > height * 1.85 then
+                    local scaleY = height / saved.height
+                    local isEdge = saved.edge == true or (saved.edge == nil and AW.edgePanelKeys and AW.edgePanelKeys[key])
+                    if isEdge then
+                        if x < 0 then
+                            x = -width / 2 + (saved.width / 2 + x) * scaleY
+                        else
+                            x = width / 2 - (saved.width / 2 - x) * scaleY
+                        end
+                    else
+                        x = x * scaleY
+                    end
+                    y = y * scaleY
+                else
+                    x, y = x * width / saved.width, y * height / saved.height
+                end
             end
             local limitX, limitY = PositionLimits(frame)
             x, y = math.max(-limitX, math.min(limitX, x)), math.max(-limitY, math.min(limitY, y))
@@ -536,11 +551,18 @@ local function Size(module, value)
     return math.max(module.min, math.min(module.max, math.floor(percent + .5)))
 end
 
+local function GlobalScaleFactor()
+    local g = AW.settings and tonumber(AW.settings.globalScale) or 100
+    if g ~= g then g = 100 end
+    return math.max(70, math.min(140, math.floor(g + .5))) / 100
+end
+
 local function ApplySize(module, value)
     local frame = module.frame
     if not frame or module.native then return end
     local base = AW.defaultBaseScales and AW.defaultBaseScales[module.key] or 1
-    local scale = (value / 100) * base
+    local mult = (module.key == "settings") and 1 or GlobalScaleFactor()
+    local scale = (value / 100) * base * mult
     if module.key == "skills" then
         scale = .504 * scale * math.min(UIParent:GetWidth() / 1280, UIParent:GetHeight() / 720)
         if scale <= 0 or math.abs(frame:GetScale() - scale) < .001 then return end
@@ -590,6 +612,201 @@ local function AnimateEdit(clock)
     end
 end
 
+local PROFILE_BOOL_KEYS = {
+    "enabled", "runBar", "lairs", "stats", "meter", "banner", "loot",
+    "statsOnTop", "party", "revive", "cacheGuide", "bossGuide", "bossHealth",
+    "tracker", "combatFadePanels", "lowHpAlert", "snap",
+}
+
+local PROFILE_BOOL_SET = {}
+for _, k in ipairs(PROFILE_BOOL_KEYS) do PROFILE_BOOL_SET[k] = true end
+
+local PROFILE_SIZE_SET = {
+    skills = true, upgrades = true, player = true, target = true,
+    buffs = true, debuffs = true, deploy = true, cache = true,
+    boss = true, watch = true, run = true, banner = true,
+    stats = true, party = true, revive = true, tracker = true,
+    lairs = true, loot = true, meter = true, shortcuts = true,
+    chat = true, settings = true, hexes = true, launcher = true,
+    map = true, spells = true, gear = true, wallet = true,
+    xp = true, dash = true,
+}
+
+local function ProfileChecksum(text)
+    local h = 5381
+    for i = 1, #text do
+        h = (h * 131 + string.byte(text, i)) % 65536
+    end
+    return string.format("%04x", h)
+end
+
+local function ApplyLayoutPreset(presetId)
+    local settings = AW.settings
+    local preset = AW.layoutPresets and AW.layoutPresets[presetId]
+    if not settings or not preset then return false end
+    settings.preset = presetId
+    settings.globalScale = preset.globalScale or 100
+    settings.chatWidth = preset.chatWidth or 360
+    settings.chatHeight = preset.chatHeight or 160
+    settings.meterWidth = 288
+    settings.meterHeight = 176
+    settings.sizes = settings.sizes or {}
+    wipe(settings.sizes)
+    for k, v in pairs(preset.sizes or {}) do settings.sizes[k] = v end
+    settings.positions = settings.positions or {}
+    wipe(settings.positions)
+    for k, v in pairs(preset.positions or {}) do
+        settings.positions[k] = { x = v.x, y = v.y, width = v.width, height = v.height, edge = v.edge }
+    end
+    ResetMinimapPosition()
+    if AW.OnProfileApplied then AW.OnProfileApplied() end
+    return true
+end
+
+local function ExportProfile()
+    local s = AW.settings
+    if not s then return "" end
+    local fl = {}
+    for _, k in ipairs(PROFILE_BOOL_KEYS) do
+        if s[k] ~= nil then fl[#fl + 1] = k .. ":" .. (s[k] and "1" or "0") end
+    end
+    local szKeys, sz = {}, {}
+    for k in pairs(s.sizes or {}) do szKeys[#szKeys + 1] = k end
+    table.sort(szKeys)
+    for _, k in ipairs(szKeys) do
+        local v = tonumber(s.sizes[k])
+        if v then sz[#sz + 1] = k .. ":" .. math.floor(v + .5) end
+    end
+    local posKeys, ps = {}, {}
+    for k in pairs(s.positions or {}) do posKeys[#posKeys + 1] = k end
+    table.sort(posKeys)
+    for _, k in ipairs(posKeys) do
+        local p = s.positions[k]
+        if type(p) == "table" and p.x and p.y then
+            local row = string.format("%s:%.1f:%.1f:%.1f:%.1f", k, p.x, p.y, p.width or 0, p.height or 0)
+            if p.edge then row = row .. ":1" end
+            ps[#ps + 1] = row
+        end
+    end
+    local parts = {
+        "RD1",
+        "th=" .. tostring(s.theme or "brass"),
+        "pr=" .. tostring(s.preset or "default"),
+        "gs=" .. tostring(math.floor((tonumber(s.globalScale) or 100) + .5)),
+        "cw=" .. tostring(math.floor((tonumber(s.chatWidth) or 370) + .5)),
+        "ch=" .. tostring(math.floor((tonumber(s.chatHeight) or 180) + .5)),
+        "mw=" .. tostring(math.floor((tonumber(s.meterWidth) or 288) + .5)),
+        "mh=" .. tostring(math.floor((tonumber(s.meterHeight) or 176) + .5)),
+        "pa=" .. tostring(math.floor((tonumber(s.panelAlpha) or 90) + .5)),
+        "ba=" .. tostring(math.floor((tonumber(s.bannerAlpha) or 90) + .5)),
+        "gd=" .. tostring(s.grid or 16),
+        "fl=" .. table.concat(fl, ","),
+        "sz=" .. table.concat(sz, ","),
+        "ps=" .. table.concat(ps, ","),
+    }
+    local payload = table.concat(parts, "|")
+    return payload .. "|c=" .. ProfileChecksum(payload)
+end
+
+local function ImportProfile(raw)
+    if type(raw) ~= "string" or #raw > 8192 then
+        return false, L("Invalid profile string.", "配置字符串格式无效。")
+    end
+    local payload, cs = raw:match("^%s*(RD1|.-)|c=(%x%x%x%x)%s*$")
+    if not payload or cs:lower() ~= ProfileChecksum(payload) then
+        return false, L("Profile checksum mismatch.", "配置校验失败，字符串可能不完整或已损坏。")
+    end
+    local nextTheme, nextPreset, nextGs, nextCw, nextCh, nextMw, nextMh, nextPa, nextBa, nextGd
+    local nextFl, nextSz, nextPs = {}, {}, {}
+    for seg in string.gmatch(payload, "[^|]+") do
+        if seg ~= "RD1" then
+            local k, v = seg:match("^([%w]+)=(.*)$")
+            if not k then return false, L("Malformed profile segment.", "配置段落格式错误。") end
+            if k == "th" then
+                if AW.themes and AW.themes[v] then nextTheme = v end
+            elseif k == "pr" then
+                if AW.layoutPresets and AW.layoutPresets[v] then nextPreset = v end
+            elseif k == "gs" then
+                local n = tonumber(v); if n then nextGs = math.max(70, math.min(140, math.floor(n + .5))) end
+            elseif k == "cw" then
+                local n = tonumber(v); if n then nextCw = math.max(220, math.min(800, math.floor(n + .5))) end
+            elseif k == "ch" then
+                local n = tonumber(v); if n then nextCh = math.max(110, math.min(480, math.floor(n + .5))) end
+            elseif k == "mw" then
+                local n = tonumber(v); if n then nextMw = math.max(220, math.min(600, math.floor(n + .5))) end
+            elseif k == "mh" then
+                local n = tonumber(v); if n then nextMh = math.max(110, math.min(420, math.floor(n + .5))) end
+            elseif k == "pa" then
+                local n = tonumber(v); if n then nextPa = math.max(30, math.min(100, math.floor(n + .5))) end
+            elseif k == "ba" then
+                local n = tonumber(v); if n then nextBa = math.max(30, math.min(100, math.floor(n + .5))) end
+            elseif k == "gd" then
+                local n = tonumber(v); if n == 8 or n == 16 or n == 32 then nextGd = n end
+            elseif k == "fl" then
+                for pair in string.gmatch(v, "[^,]+") do
+                    local fk, fv = pair:match("^([%w_]+):([01])$")
+                    if fk and PROFILE_BOOL_SET[fk] then nextFl[fk] = (fv == "1") end
+                end
+            elseif k == "sz" then
+                for pair in string.gmatch(v, "[^,]+") do
+                    local sk, sv = pair:match("^([%w_]+):(%-?%d+)$")
+                    local n = sv and tonumber(sv)
+                    if sk and n and (PROFILE_SIZE_SET[sk] or modules[sk]) then
+                        nextSz[sk] = math.max(40, math.min(200, math.floor(n + .5)))
+                    end
+                end
+            elseif k == "ps" then
+                for item in string.gmatch(v, "[^,]+") do
+                    local pk, px, py, pw, ph, pe = item:match("^([%w_:]+):([%-%d%.]+):([%-%d%.]+):([%-%d%.]+):([%-%d%.]+):?([01]?)$")
+                    if pk then
+                        local base = pk:match("^([^:]+)")
+                        local nx, ny, nw, nh = tonumber(px), tonumber(py), tonumber(pw), tonumber(ph)
+                        if (AW.defaultPositions[base] or (AW.deckPartSet and AW.deckPartSet[base]) or PROFILE_SIZE_SET[base])
+                            and nx and ny and nw and nh then
+                            local entry = {
+                                x = math.max(-4096, math.min(4096, nx)),
+                                y = math.max(-2160, math.min(2160, ny)),
+                            }
+                            if nw >= 320 and nh >= 240 then
+                                entry.width = math.min(8192, nw)
+                                entry.height = math.min(4320, nh)
+                            end
+                            if pe == "1" then entry.edge = true end
+                            nextPs[pk] = entry
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local s = AW.settings
+    if not s then return false, L("Settings not ready.", "设置尚未初始化。") end
+    if nextTheme then s.theme = nextTheme end
+    s.preset = nextPreset or "default"
+    s.globalScale = nextGs or 100
+    if nextCw then s.chatWidth = nextCw end
+    if nextCh then s.chatHeight = nextCh end
+    if nextMw then s.meterWidth = nextMw end
+    if nextMh then s.meterHeight = nextMh end
+    if nextPa then s.panelAlpha = nextPa end
+    if nextBa then s.bannerAlpha = nextBa end
+    if nextGd then s.grid = nextGd end
+    for fk, fv in pairs(nextFl) do s[fk] = fv end
+    s.sizes = s.sizes or {}
+    wipe(s.sizes)
+    for sk, sv in pairs(nextSz) do s.sizes[sk] = sv end
+    s.positions = s.positions or {}
+    wipe(s.positions)
+    for pk, pv in pairs(nextPs) do s.positions[pk] = pv end
+    if AW.OnProfileApplied then AW.OnProfileApplied() end
+    return true
+end
+
+AW.GlobalScaleFactor = GlobalScaleFactor
+AW.ApplyLayoutPreset = ApplyLayoutPreset
+AW.ExportProfile = ExportProfile
+AW.ImportProfile = ImportProfile
 AW.RegisterSize = RegisterSize
 AW.RelativeScale = RelativeScale
 AW.Coordinates = Coordinates

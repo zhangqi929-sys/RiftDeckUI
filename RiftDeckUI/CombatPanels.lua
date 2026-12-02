@@ -3,6 +3,16 @@ local _, AW = ...
 local Clock = AW.EncounterClock
 local Compact = AW.Compact
 
+local function CompareHeroSpells(a, b)
+    return a.dmg > b.dmg
+end
+
+local function CompareLairs(a, b)
+    if a.order ~= b.order then return a.order < b.order end
+    if a.left ~= b.left then return (a.left or 0) < (b.left or 0) end
+    return a.id < b.id
+end
+
 local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
     local L, Text, Tint, Texture = ui.L, ui.Text, ui.Tint, ui.Texture
     local panel = ui.Group("stats", L("Live stats", "人物实时属性"), 244, 122, "TOPLEFT", 22, -56)
@@ -773,7 +783,7 @@ local function CreateMeterTracker(L)
             end
             wipe(partySpells)
             for who, hero in pairs(byHero) do
-                table.sort(hero.rows, function(a, b) return a.dmg > b.dmg end)
+                table.sort(hero.rows, CompareHeroSpells)
                 local sum = math.max(1, hero.sum)
                 for j = 1, #hero.rows do
                     hero.rows[j].pct = hero.rows[j].dmg / sum * 100
@@ -1793,6 +1803,17 @@ function AW.CreateCombatPanels(ui)
     local meterPanel = BuildMeterPanel(ui, Skin, panelHeads)
 
     local lairRows, trackerRows, deployRows = {}, {}, {}
+    local lairPool, trackerPool, deployPool = {}, {}, {}
+    local function PoolRow(pool, index)
+        local row = pool[index]
+        if not row then
+            row = {}
+            pool[index] = row
+        else
+            wipe(row)
+        end
+        return row
+    end
     local colors = { done = { .57, .85, .69 }, up = { 1, .68, .56 }, idle = { .69, .76, .79 }, key = { .53, .88, .95 }, affix = { .83, .72, 1 } }
     local scheduleRun, campaignBossCount
     local lobbyMode
@@ -1895,21 +1916,13 @@ function AW.CreateCombatPanels(ui)
         local name = AZS_ZONE and (AZS_ZONE.zname or AZS_ZONE.zone)
         zone:SetText(type(name) == "string" and name ~= "" and name or L("Current run", "当前对局"))
         time:SetText(Clock(math.floor(now)))
+        local schedule = AZS_SCHEDULE or {}
         local liveBoss = data.nbs == "up"
-        local due, total = false, 0
-        wipe(trackerRows)
-        for _, encounter in ipairs(AZS_SCHEDULE or {}) do
+        local due, total = false, #schedule
+        for _, encounter in ipairs(schedule) do
             local state = encounter.state
-            local alive, dead = state == "up", state == "dead"
             due = due or state == "due"
-            liveBoss = liveBoss or alive
-            total = total + 1
-            trackerRows[#trackerRows + 1] = {
-                name = encounter.name or L("Boss", "首领"),
-                value = dead and L("Defeated", "已击败") or alive and L("Active", "在场") or L("Pending", "待出场"),
-                dot = dead and "✓" or alive and "◆" or "·", color = dead and colors.done or alive and colors.up or colors.idle,
-                active = alive,
-            }
+            liveBoss = liveBoss or state == "up"
         end
         local runId = AZS_ZONE and AZS_ZONE.run
         if runId ~= scheduleRun then scheduleRun, campaignBossCount = runId, nil end
@@ -1938,71 +1951,95 @@ function AW.CreateCombatPanels(ui)
         progress:SetShown(charge and true or false)
         if not charge then shownRift = 0 end
         run:SetShown(ui.State().runBar or editing)
-        if encore and (data.nbs == "up" or data.nbs == "unknown") then
+
+        wipe(trackerRows)
+        local used = 0
+        for index, key in ipairs(keys) do
+            used = used + 1
+            local keyName = key.name or L("Dungeon key boss", "地牢钥匙首领")
+            if not key.name and #keys > 1 then keyName = keyName .. " " .. index end
+            local row = PoolRow(trackerPool, used)
+            row.name, row.value, row.dot, row.active = keyName, Clock(key.left), "◆", true
+            row.color = key.left <= 10 and colors.up or colors.key
+            trackerRows[used] = row
+        end
+        if held > 0 then
+            used = used + 1
+            local row = PoolRow(trackerPool, used)
+            row.name, row.value, row.dot, row.color = L("Dungeon keys held", "已取得钥匙"), tostring(held), "✓", colors.done
+            trackerRows[used] = row
+        end
+        local targetTime = tonumber(data.target)
+        if targetTime and targetTime > 0 then
+            local overdue = now >= targetTime
+            used = used + 1
+            local row = PoolRow(trackerPool, used)
+            row.name, row.value = L("Target time", "目标时间"), Clock(targetTime)
+            row.dot, row.color = overdue and "!" or "◇", overdue and colors.up or colors.idle
+            trackerRows[used] = row
+        end
+        local hunted, goal = tostring(data.hunt or ""):match("^(%d+),(%d+)$")
+        if goal and tonumber(goal) > 0 then
+            local complete = tonumber(hunted) >= tonumber(goal)
+            used = used + 1
+            local row = PoolRow(trackerPool, used)
+            row.name, row.value = L("Minibosses", "小首领"), hunted .. "/" .. goal
+            row.dot, row.color = complete and "✓" or "◇", complete and colors.done or colors.idle
+            trackerRows[used] = row
+        end
+        for affix in string.gmatch((AZS_ZONE and AZS_ZONE.affixes) or "", "[^,]+") do
+            affix = affix:match("^%s*(.-)%s*$")
+            if affix ~= "" then
+                used = used + 1
+                local row = PoolRow(trackerPool, used)
+                row.name, row.value, row.dot, row.color = AZS_L and AZS_L[affix] or affix, L("Affix", "词缀"), "◇", colors.affix
+                trackerRows[used] = row
+            end
+        end
+
+        local bodyStart = used
+        local showEndless = encore and (data.nbs == "up" or data.nbs == "unknown")
+        if showEndless then
             local serial = tonumber(data.nbc)
             local count = tonumber(data.bt) or campaignBossCount
             local round = serial and count and serial > count and serial - count
             local detail = round and string.format(L("Round %d", "第 %d 轮"), round)
                 or (serial and serial > 0 and string.format(L("Boss #%d", "首领 #%d"), serial))
             local stage = data.nbs == "up" and L("Active", "在场") or (wait and Clock(wait) or L("Pending", "待出场"))
-            table.insert(trackerRows, 1, { name = L("Endless boss", "无尽首领"),
-                value = detail and (detail .. " · " .. stage) or stage,
-                dot = "◆", color = liveBoss and colors.up or ui.Theme().gold, active = liveBoss, valueWidth = 108 })
-        elseif (liveBoss and #trackerRows == 0) or (not liveBoss and wait)
-            or (#trackerRows == 0 and charge) then
+            used = used + 1
+            local row = PoolRow(trackerPool, used)
+            row.name = L("Endless boss", "无尽首领")
+            row.value = detail and (detail .. " · " .. stage) or stage
+            row.dot, row.color, row.active, row.valueWidth = "◆", liveBoss and colors.up or ui.Theme().gold, liveBoss, 108
+            trackerRows[used] = row
+        end
+        for _, encounter in ipairs(schedule) do
+            local state = encounter.state
+            local alive, dead = state == "up", state == "dead"
+            used = used + 1
+            local row = PoolRow(trackerPool, used)
+            row.name = encounter.name or L("Boss", "首领")
+            row.value = dead and L("Defeated", "已击败") or alive and L("Active", "在场") or L("Pending", "待出场")
+            row.dot = dead and "✓" or alive and "◆" or "·"
+            row.color = dead and colors.done or alive and colors.up or colors.idle
+            row.active = alive
+            trackerRows[used] = row
+        end
+        if not showEndless and ((liveBoss and total == 0) or (not liveBoss and wait) or (total == 0 and charge)) then
             local rowCaption = liveBoss and L("Active", "在场") or charge and L("Charging", "蓄能中") or Clock(wait)
-            trackerRows[#trackerRows + 1] = {
-                name = liveBoss and L("Boss", "首领") or L("Next boss", "下一首领"),
-                value = rowCaption, dot = "◆", color = liveBoss and colors.up or colors.idle, active = liveBoss,
-            }
+            used = used + 1
+            local row = PoolRow(trackerPool, used)
+            row.name = liveBoss and L("Boss", "首领") or L("Next boss", "下一首领")
+            row.value, row.dot, row.color, row.active = rowCaption, "◆", liveBoss and colors.up or colors.idle, liveBoss
+            trackerRows[used] = row
         end
-        if #trackerRows == 0 then
-            trackerRows[1] = { name = L("Enemies slain", "击杀敌人"), value = tostring(data.kills or 0) }
+        if used == bodyStart then
+            used = used + 1
+            local row = PoolRow(trackerPool, used)
+            row.name, row.value = L("Enemies slain", "击杀敌人"), tostring(data.kills or 0)
+            trackerRows[used] = row
         end
-        local slot = 1
-        for index, key in ipairs(keys) do
-            local keyName = key.name or L("Dungeon key boss", "地牢钥匙首领")
-            if not key.name and #keys > 1 then keyName = keyName .. " " .. index end
-            table.insert(trackerRows, slot, {
-                name = keyName, value = Clock(key.left),
-                dot = "◆", active = true, color = key.left <= 10 and colors.up or colors.key,
-            })
-            slot = slot + 1
-        end
-        if held > 0 then
-            table.insert(trackerRows, slot, {
-                name = L("Dungeon keys held", "已取得钥匙"), value = tostring(held), dot = "✓", color = colors.done,
-            })
-            slot = slot + 1
-        end
-        local targetTime = tonumber(data.target)
-        if targetTime and targetTime > 0 then
-            local overdue = now >= targetTime
-            table.insert(trackerRows, slot, {
-                name = L("Target time", "目标时间"), value = Clock(targetTime),
-                dot = overdue and "!" or "◇", color = overdue and colors.up or colors.idle,
-            })
-            slot = slot + 1
-        end
-        local hunted, goal = tostring(data.hunt or ""):match("^(%d+),(%d+)$")
-        if goal and tonumber(goal) > 0 then
-            local complete = tonumber(hunted) >= tonumber(goal)
-            table.insert(trackerRows, slot, {
-                name = L("Minibosses", "小首领"), value = hunted .. "/" .. goal,
-                dot = complete and "✓" or "◇", color = complete and colors.done or colors.idle,
-            })
-            slot = slot + 1
-        end
-        for affix in string.gmatch((AZS_ZONE and AZS_ZONE.affixes) or "", "[^,]+") do
-            affix = affix:match("^%s*(.-)%s*$")
-            if affix ~= "" then
-                table.insert(trackerRows, slot, {
-                    name = AZS_L and AZS_L[affix] or affix, value = L("Affix", "词缀"),
-                    dot = "◇", color = colors.affix,
-                })
-                slot = slot + 1
-            end
-        end
+
         drawTracker(trackerRows, nil, RunHeading(AZS_ZONE or {}, encore))
         local showTracker = ui.State().tracker or editing
         tracker:SetShown(showTracker)
@@ -2011,46 +2048,48 @@ function AW.CreateCombatPanels(ui)
 
     local function RefreshDeployments(now, editing)
         wipe(deployRows)
+        local used = 0
         if AZS_GetSummonGroups and (not AZS_ZONE_UPDATED or (AZS_PETS_UPDATED or 0) >= AZS_ZONE_UPDATED) then
             for _, pet in ipairs(AZS_GetSummonGroups()) do
-                if #deployRows >= DEPLOY_MAX then break end
+                if used >= DEPLOY_MAX then break end
                 local count = tonumber(pet.count) or 1
-                deployRows[#deployRows + 1] = {
-                    key = "pet:" .. tostring(pet.key or pet.name),
-                    kind = "pet",
-                    name = pet.name or pet.key or L("Summon", "召唤物"),
-                    icon = pet.icon,
-                    quantity = "×" .. count,
-                    remaining = pet.remaining and math.max(0, tonumber(pet.remaining) or 0) or nil,
-                }
+                used = used + 1
+                local row = PoolRow(deployPool, used)
+                row.key = "pet:" .. tostring(pet.key or pet.name)
+                row.kind = "pet"
+                row.name = pet.name or pet.key or L("Summon", "召唤物")
+                row.icon = pet.icon
+                row.quantity = "×" .. count
+                row.remaining = pet.remaining and math.max(0, tonumber(pet.remaining) or 0) or nil
+                deployRows[used] = row
             end
         end
         if AZS_GetTotems and (not AZS_ZONE_UPDATED or (AZS_TOTEMS_UPDATED or 0) >= AZS_ZONE_UPDATED) then
             for _, totem in ipairs(AZS_GetTotems()) do
-                if #deployRows >= DEPLOY_MAX then break end
+                if used >= DEPLOY_MAX then break end
                 local count, cap = tonumber(totem.count) or 0, tonumber(totem.cap) or 0
                 if count > 0 then
-                    deployRows[#deployRows + 1] = {
-                        key = "totem:" .. tostring(totem.key or totem.name),
-                        kind = "totem",
-                        name = totem.name or totem.key or L("Totem", "图腾"),
-                        icon = totem.icon,
-                        quantity = cap > 0 and (count .. "/" .. cap) or ("×" .. count),
-                        remaining = totem.remaining and math.max(0, tonumber(totem.remaining) or 0) or nil,
-                    }
+                    used = used + 1
+                    local row = PoolRow(deployPool, used)
+                    row.key = "totem:" .. tostring(totem.key or totem.name)
+                    row.kind = "totem"
+                    row.name = totem.name or totem.key or L("Totem", "图腾")
+                    row.icon = totem.icon
+                    row.quantity = cap > 0 and (count .. "/" .. cap) or ("×" .. count)
+                    row.remaining = totem.remaining and math.max(0, tonumber(totem.remaining) or 0) or nil
+                    deployRows[used] = row
                 end
             end
         end
 
-        if editing and #deployRows == 0 then
-            deployRows[1] = {
-                key = "preview:pet", kind = "pet", name = L("Summon preview", "召唤物预览"),
-                icon = "Spell_Shaman_FeralSpirit", quantity = "×2", remaining = 18,
-            }
-            deployRows[2] = {
-                key = "preview:totem", kind = "totem", name = L("Totem preview", "图腾预览"),
-                icon = "Spell_Fire_SearingTotem", quantity = "2/4", remaining = 42,
-            }
+        if editing and used == 0 then
+            local row1 = PoolRow(deployPool, 1)
+            row1.key, row1.kind, row1.name = "preview:pet", "pet", L("Summon preview", "召唤物预览")
+            row1.icon, row1.quantity, row1.remaining = "Spell_Shaman_FeralSpirit", "×2", 18
+            local row2 = PoolRow(deployPool, 2)
+            row2.key, row2.kind, row2.name = "preview:totem", "totem", L("Totem preview", "图腾预览")
+            row2.icon, row2.quantity, row2.remaining = "Spell_Fire_SearingTotem", "2/4", 42
+            deployRows[1], deployRows[2] = row1, row2
         end
 
         local count = #deployRows
@@ -2160,12 +2199,15 @@ function AW.CreateCombatPanels(ui)
         local current = AZS_GetLairs and AZS_GetLairs() or AZS_LAIRS or {}
         local zoneRun = AZS_ZONE and AZS_ZONE.run
         wipe(lairRows)
+        local used = 0
         for index, lair in ipairs(current) do
             if not lair.runId or not zoneRun or lair.runId == zoneRun then
                 local id = tonumber(lair.index) or index
                 local left = tonumber(lair.left)
                 local name = lair.name and lair.name ~= "" and lair.name or string.format(L("Lair %d", "巢穴 %d"), id)
-                local row = { name = name, id = id, dot = "○", order = 4, color = colors.idle, value = L("Unknown", "未知") }
+                used = used + 1
+                local row = PoolRow(lairPool, used)
+                row.name, row.id, row.dot, row.order, row.color, row.value = name, id, "○", 4, colors.idle, L("Unknown", "未知")
                 if lair.state == "empty" and left and left >= 0 then
                     row.left = math.max(0, left - age)
                     row.value = row.left > 0 and Clock(row.left) or L("Due", "即将刷新")
@@ -2175,16 +2217,14 @@ function AW.CreateCombatPanels(ui)
                 elseif lair.state == "asleep" then
                     row.order, row.value = 3, L("Dormant", "待唤醒")
                 end
-                lairRows[#lairRows + 1] = row
+                lairRows[used] = row
             end
         end
-        table.sort(lairRows, function(a, b)
-            if a.order ~= b.order then return a.order < b.order end
-            if a.left ~= b.left then return a.left < b.left end
-            return a.id < b.id
-        end)
+        table.sort(lairRows, CompareLairs)
         if editing and #lairRows == 0 then
-            lairRows[1] = { name = L("Lair preview", "巢穴预览"), value = "—", dot = "○" }
+            local row = PoolRow(lairPool, 1)
+            row.name, row.value, row.dot = L("Lair preview", "巢穴预览"), "—", "○"
+            lairRows[1] = row
         end
         lairs:SetShown(editing or (ui.State().lairs and #lairRows > 0))
         if lairs:IsShown() then drawLairs(lairRows) else lairs:SetHeight(1) end

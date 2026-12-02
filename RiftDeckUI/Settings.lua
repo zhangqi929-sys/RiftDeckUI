@@ -1,5 +1,86 @@
 local _, AW = ...
 
+local _, AW = ...
+
+local function BuildProfileModal(panel, ui, Fill, Label, Button, line, ink, muted, accent)
+    local L = ui.L
+    local modal = CreateFrame("Frame", "RiftDeckUIProfileModal", panel)
+    modal:SetSize(420, 216)
+    modal:SetPoint("CENTER", panel, "CENTER", 0, 0)
+    modal:SetFrameStrata("FULLSCREEN_DIALOG")
+    modal:SetFrameLevel(panel:GetFrameLevel() + 25)
+    modal:EnableMouse(true)
+    modal:Hide()
+
+    local outer = ui.NineSlice(modal, "panel-surface", 12, true, "BACKGROUND")
+    outer:SetVertexColor(line[1], line[2], line[3], 1)
+    local bg = CreateFrame("Frame", nil, modal)
+    bg:SetPoint("TOPLEFT", 1, -1)
+    bg:SetPoint("BOTTOMRIGHT", -1, 1)
+    bg:SetFrameLevel(modal:GetFrameLevel())
+    local inner = ui.NineSlice(bg, "panel-surface", 11, true, "BORDER")
+    inner:SetVertexColor(.04, .06, .09, .98)
+
+    Label(modal, L("Export / Import Profile", "导出 / 导入配置"), 16, 12, "GameFontHighlight")
+    Label(modal, L("Copy string to share, or paste RD1|... string below to apply.", "复制字符串即可分享；或粘贴 RD1|... 字符串并点击导入。"), 16, 32, nil, muted)
+
+    local boxWrap = CreateFrame("Frame", nil, modal)
+    boxWrap:SetPoint("TOPLEFT", 16, -54)
+    boxWrap:SetSize(388, 96)
+    Fill(boxWrap, "BACKGROUND", line, 0, 0, 388, 96)
+    Fill(boxWrap, "BORDER", { .03, .05, .08, .96 }, 1, 1, 386, 94)
+
+    local box = CreateFrame("EditBox", nil, boxWrap)
+    box:SetPoint("TOPLEFT", 8, -8)
+    box:SetPoint("BOTTOMRIGHT", -8, 8)
+    box:SetMultiLine(true)
+    box:SetMaxBytes(8192)
+    box:SetAutoFocus(false)
+    box:SetFontObject(GameFontHighlightSmall)
+    box:SetTextColor(unpack(ink))
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus(); modal:Hide() end)
+
+    local msg = Label(modal, "", 16, 155, nil, accent)
+
+    Button(modal, L("Export current", "生成当前配置"), 16, 176, 124, 26, function()
+        local encoded = ui.ExportProfile and ui.ExportProfile() or ""
+        box:SetText(encoded)
+        box:SetFocus()
+        box:HighlightText()
+        msg:SetTextColor(unpack(accent))
+        msg:SetText(L("Ready — press Ctrl+C to copy.", "已生成 — 按 Ctrl+C 复制。"))
+    end)
+
+    Button(modal, L("Import & apply", "导入并应用"), 148, 176, 124, 26, function()
+        box:ClearFocus()
+        local ok, err = false, nil
+        if ui.ImportProfile then ok, err = ui.ImportProfile(box:GetText()) end
+        if ok then
+            msg:SetTextColor(.48, .92, .62)
+            msg:SetText(L("Profile applied!", "配置已导入生效！"))
+        else
+            msg:SetTextColor(1, .42, .38)
+            msg:SetText(err or L("Invalid profile string.", "配置字符串无效。"))
+        end
+    end)
+
+    Button(modal, L("Close", "关闭"), 336, 176, 68, 26, function()
+        box:ClearFocus()
+        modal:Hide()
+    end)
+
+    function modal:OpenExport()
+        local encoded = ui.ExportProfile and ui.ExportProfile() or ""
+        box:SetText(encoded)
+        msg:SetTextColor(unpack(accent))
+        msg:SetText(L("Press Ctrl+C to copy, or paste a string and click Import.", "按 Ctrl+C 复制，或粘贴字符串后点击导入。"))
+        self:Show()
+        box:SetFocus()
+        box:HighlightText()
+    end
+    return modal
+end
+
 function AW.CreateSettings(ui)
     local L, state = ui.L, ui.settings
     local width, height = 628, 652
@@ -109,7 +190,7 @@ function AW.CreateSettings(ui)
     riftMark:ClearAllPoints()
     riftMark:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, -13)
     Label(panel, L("RiftDeck UI", "裂隙 UI"), 60, 9, "GameFontHighlightLarge")
-    Label(panel, L("Interface settings · v1.3.2", "界面设置 · v1.3.2"), 61, 34, nil, muted)
+    Label(panel, L("Interface settings · v1.4.0", "界面设置 · v1.4.0"), 61, 34, nil, muted)
     local unlock = Button(panel, "", 356, 16, 171, 27, function()
         ui.Edit(not ui.Editing())
     end)
@@ -272,6 +353,9 @@ function AW.CreateSettings(ui)
     DisplayCard(1, 8, L("Party frames", "联机队友框体"),
         L("Compact frames for 5–10 player groups.", "紧凑横条样式，支持 5–10 人小队与团队。"),
         function() return state.party ~= false end, function(on) state.party = on; ui.Refresh() end)
+    DisplayCard(2, 8, L("Revive progress bar", "倒地 / 复活进度条"),
+        L("Themed self-down & ally revive progress bar.", "主题化接管自身倒地救援与救起队友进度条。"),
+        function() return state.revive ~= false end, function(on) state.revive = on; ui.Refresh() end)
 
     local function AlphaSliderCard(topY, sliderName, titleStr, descStr, key, applyFn)
         Fill(display, "BACKGROUND", surface, 0, topY, 588, 62)
@@ -335,7 +419,7 @@ function AW.CreateSettings(ui)
     for _, module in ipairs(ui.modules) do byKey[module.key] = module end
     local sections = {
         { L("Action bar", "动作条"), "skills", "spells", "gear", "wallet", "xp", "dash", "upgrades" },
-        { L("Units and effects", "单位与状态"), "player", "target", "party", "watch", "stats", "banner", "loot", "buffs", "debuffs" },
+        { L("Units and effects", "单位与状态"), "player", "target", "party", "revive", "watch", "stats", "banner", "loot", "buffs", "debuffs" },
         { L("Map and run", "地图与对局"), "map", "run", "tracker", "lairs", "meter", "cache", "boss", "hexes", "deploy" },
         { L("Menus and chat", "菜单与聊天"), "shortcuts", "chat", "launcher", "settings" },
     }
@@ -352,6 +436,18 @@ function AW.CreateSettings(ui)
         end
         y = y + math.ceil((#section - 1) / 2) * 19 + 3
     end
+
+    local profileModal = BuildProfileModal(panel, ui, Fill, Label, Button, line, ink, muted, accent)
+    Label(layout, L("Layout presets & profile", "布局预设与配置"), 1, 377, nil, muted)
+    local presetButtons = {
+        default = Button(layout, L("Default", "默认"), 0, 393, 69, 22, function() if ui.ApplyPreset then ui.ApplyPreset("default") end end),
+        compact = Button(layout, L("Compact", "紧凑"), 74, 393, 69, 22, function() if ui.ApplyPreset then ui.ApplyPreset("compact") end end),
+        ultrawide = Button(layout, "21:9", 148, 393, 69, 22, function() if ui.ApplyPreset then ui.ApplyPreset("ultrawide") end end),
+    }
+    Button(layout, L("Export / Import", "导出 / 导入"), 0, 420, 120, 23, function() profileModal:OpenExport() end)
+    Button(layout, L("Reset all", "全部重置"), 125, 420, 92, 23, function() if ui.ResetAll then ui.ResetAll() end end)
+    Label(layout, L("Ultrawide snaps side panels.", "21:9 带鱼屏自动贴边对齐。"), 1, 449, nil, muted)
+
     Fill(layout, "ARTWORK", line, 228, 1, 1, 468)
     local detail = CreateFrame("Frame", nil, layout)
     detail:SetPoint("TOPLEFT", layout, "TOPLEFT", 244, 0)
@@ -441,6 +537,29 @@ function AW.CreateSettings(ui)
     end)
     local gridHelp = Label(detail, "", 1, 305, nil, muted)
 
+    Fill(detail, "ARTWORK", line, 1, 389, 343, 1)
+    Label(detail, L("Global HUD scale", "整体 HUD 缩放"), 1, 397, "GameFontHighlight")
+    local globalPct = Label(detail, "100%", 142, 399, nil, accent)
+    Button(detail, L("Default 100%", "恢复 100%"), 246, 395, 98, 22, function()
+        if ui.SetGlobalScale then ui.SetGlobalScale(100) end
+    end)
+    local globalSlider = CreateFrame("Slider", "RiftDeckUIGlobalScale", detail, "OptionsSliderTemplate")
+    globalSlider:SetSize(336, 15)
+    globalSlider:SetPoint("TOPLEFT", detail, "TOPLEFT", 3, -422)
+    globalSlider:SetMinMaxValues(70, 140)
+    globalSlider:SetValueStep(5)
+    for _, suffix in ipairs({ "Text", "Low", "High" }) do
+        local label = _G[globalSlider:GetName() .. suffix]
+        if label then label:Hide() end
+    end
+    globalSlider:SetScript("OnValueChanged", function(_, value)
+        if panel.readingGlobal or not ui.SetGlobalScale then return end
+        local snapped = math.max(70, math.min(140, math.floor(value / 5 + .5) * 5))
+        globalPct:SetText(snapped .. "%")
+        ui.SetGlobalScale(snapped)
+    end)
+    Label(detail, L("Scales all HUD frames except this settings window.", "按百分比等比缩放除设置窗口外的所有界面模块。"), 1, 446, nil, muted)
+
     local dimensions = CreateFrame("Frame", nil, detail)
     dimensions:SetSize(344, 120)
     dimensions:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, 0)
@@ -526,6 +645,13 @@ function AW.CreateSettings(ui)
         unlock.label:SetText(editing and L("Lock all frames", "锁定所有框体") or L("Unlock all frames", "解锁所有框体"))
         Selected(unlock, editing)
         for step, button in pairs(spacing) do Selected(button, step == state.grid) end
+        local curPreset = state.preset or "default"
+        for id, button in pairs(presetButtons) do Selected(button, id == curPreset) end
+        panel.readingGlobal = true
+        local gVal = ui.GetGlobalScale and ui.GetGlobalScale() or 100
+        globalSlider:SetValue(gVal)
+        globalPct:SetText(gVal .. "%")
+        panel.readingGlobal = false
         snap.label:SetText(state.snap and L("Snap to grid: On", "网格吸附 · 开") or L("Snap to grid: Off", "网格吸附 · 关"))
         Selected(snap, state.snap)
         gridHelp:SetText(inRun and L("Unlock frames to drag or nudge with arrow keys (Shift=10px).", "解锁后可拖动框体，或点击选中后用方向键微调（Shift=10px）。")
@@ -558,6 +684,7 @@ function AW.CreateSettings(ui)
     panel.selected = ui.initial
     Selected(moduleButtons[ui.initial.key], true)
     panel:SetScript("OnHide", function()
+        profileModal:Hide()
         StopDragging()
         xBox:ClearFocus()
         yBox:ClearFocus()

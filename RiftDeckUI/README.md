@@ -1,4 +1,4 @@
-# RiftDeck UI (v1.3.2)
+# RiftDeck UI (v1.4.0)
 
 RiftDeck UI is a combat HUD for **Azeroth Survivors Reborn** (WoW 3.3.5a client, `## Interface: 30300`). It supports English and Simplified Chinese (`enUS` / `zhCN`) automatically following the game's language setting.
 
@@ -17,11 +17,16 @@ Use `/riftdeck theme <id>` or open `/riftdeck` to switch between the four themes
 
 ## Highlights
 
-- **Azeroth Survivors Reborn 0.8.5 ready**: Goblin Treasury (`AZSVaultTimer`) dynamic anchoring below active boss/guardian bars or the run panel, CPU hot-path optimization for `AddonCost.lua` (idle CLEU unregister, cached boss/spell/nameplate lookups, throttled meter & lair updates), large-number compact formatting up to `1e33` (`Dc`), and 32-bit XP tooltip overflow fix.
+- **v1.4.0 Tactical Upgrade**:
+  - **Downed teammate compass**: Compact directional arrow + live distance badge (`64×22`) mounted beside downed party frames, with automatic screen-edge flip and minimap-offset (`Far`) fallback.
+  - **Themed revive progress bar**: Replaces the built-in self-down / ally-revive progress bar with an animated, movable dark-slate frame (toggleable in Display settings).
+  - **21:9 ultrawide edge-hugging & global HUD scale**: Side panels (`Stats`, `Party`, `Chat`, `Shortcuts`, `Tracker`, `Lairs`, `Meter`) automatically snap to left/right screen edges on `> 1.85` aspect-ratio monitors while keeping combat units centered; global `70%–140%` HUD scale slider scales everything proportionally except the settings window.
+  - **Layout presets & profile sharing**: Built-in `Default` / `Compact` / `21:9` presets plus safe checksum-verified `RD1|...` profile string export/import.
+  - **Compatibility & 10Hz GC cleanup**: Official `AZS_SetHudShown("localClock", false)` clock handoff, automatic `AZSWatchBar` replay bar avoidance, and zero-allocation pooled 10Hz refresh loops.
+- **Azeroth Survivors Reborn 0.8.5 ready**: Goblin Treasury (`AZSVaultTimer`) dynamic anchoring, CPU hot-path optimization for `AddonCost.lua`, large-number compact formatting up to `1e33` (`Dc`), and 32-bit XP tooltip overflow fix.
 - **10-player party & raid frames**: Compact group bars with circular sculpted portrait rings, leader crown, debuff alerts, absorption shields, and downed-ally revive progress.
 - **Combat panels & meters**: 4-tab combat meter (`Damage` / `Boss` / `Heal` / `Party`), real-time character stats panel, boss/guardian bars, active deployments, and lair timers.
-- **Visual craft & edit mode**: BLP2 DXT5 mipmapped textures, 9-slice chamfered panels, 60fps smooth animations, and `/riftdeck edit` mode with inline X/Y coordinate bar, grid snapping, and arrow-key nudging.
-- **Slash commands**: `/riftdeck`, `/riftdeck edit`, `/riftdeck theme <id>`, `/riftdeck on`, `/riftdeck off`.
+- **Slash commands**: `/riftdeck`, `/riftdeck edit`, `/riftdeck reset`, `/riftdeck theme <id>`, `/riftdeck on`, `/riftdeck off`.
 
 ## License
 

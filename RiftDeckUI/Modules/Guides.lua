@@ -23,6 +23,7 @@ local function ScreenBearing(position, anchor)
     end
     return math.atan2(-dy, dx) + (position.facing or 0)
 end
+AW.ScreenBearing = ScreenBearing
 
 local function SmoothAngle(guide, delta)
     if not guide.arrow:IsShown() then return end
@@ -329,6 +330,7 @@ function AW.CreateGuides(skills)
         guide.targetAngle = angle
     end
 
+    local bestCacheBuf, bestBossBuf = {}, {}
     local function Update()
         DockShortcuts()
         afk:Refresh()
@@ -345,13 +347,18 @@ function AW.CreateGuides(skills)
                         local distance = (anchor.x - position.x) ^ 2 + (anchor.y - position.y) ^ 2
                         if anchor.kind == "cache" then
                             if settings.cacheGuide and (not bestCache or distance < bestCache.distance) then
-                                bestCache = { anchor = anchor, distance = distance }
+                                bestCache = bestCacheBuf
+                                bestCache.anchor = anchor
+                                bestCache.distance = distance
                             end
                         elseif settings.bossGuide then
                             local priority = GUIDE_PRIORITY[anchor.kind]
                             if priority and (not bestBoss or priority < bestBoss.priority
                                 or (priority == bestBoss.priority and distance < bestBoss.distance)) then
-                                bestBoss = { anchor = anchor, priority = priority, distance = distance }
+                                bestBoss = bestBossBuf
+                                bestBoss.anchor = anchor
+                                bestBoss.priority = priority
+                                bestBoss.distance = distance
                             end
                         end
                     end

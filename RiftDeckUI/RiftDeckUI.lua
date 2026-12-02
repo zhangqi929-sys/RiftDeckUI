@@ -4,11 +4,12 @@ local modules, groups = AW.modules, AW.groups
 local Position, Size, ApplySize = AW.Position, AW.Size, AW.ApplySize
 
 local MINIMAP_BASE_SCALE = 1.15
-local HUD_PARTS = { "clock", "bosses", "tally", "build", "levels" }
+local HUD_PARTS = { "clock", "localClock", "bosses", "tally", "build", "levels" }
 local OPTIONAL_PARTS = {
     { part = "meter", setting = "meter" },
     { part = "banners", setting = "banner" },
     { part = "loot", setting = "loot" },
+    { part = "revive", setting = "revive" },
 }
 local REPLACED_FRAMES = {
     "AzerothSurvivorsUnitFramePlayer", "AzerothSurvivorsUnitFrameTarget",
@@ -19,7 +20,7 @@ local REPLACED_FRAMES = {
     "MultiBarLeft", "MultiBarRight",
 }
 local LAYOUT_ORDER = {
-    "skills", "spells", "gear", "wallet", "xp", "dash", "upgrades", "player", "target", "party",
+    "skills", "spells", "gear", "wallet", "xp", "dash", "upgrades", "player", "target", "party", "revive",
     "watch", "run", "map", "tracker", "lairs", "meter", "deploy", "stats", "cache", "boss",
     "banner", "loot", "buffs", "debuffs", "hexes", "shortcuts", "chat", "launcher", "settings",
 }
@@ -84,6 +85,7 @@ end
 -- Build all HUD modules
 local units = AW.CreateUnitFrames()
 local party = AW.CreatePartyFrames()
+local revive = AW.CreateReviveBar()
 local bossWatch = AW.CreateBossWatch()
 AW.AnchorEditBanner(bossWatch.watch)
 local deck = AW.CreateActionDeck()
@@ -295,7 +297,8 @@ local function ScaleNative(key)
         native = { base = current, applied = current }
         nativeScales[key] = native
     end
-    local scale = native.base * MINIMAP_BASE_SCALE * Size(modules[key], AW.settings.sizes[key]) / 100
+    local gMult = AW.GlobalScaleFactor and AW.GlobalScaleFactor() or 1
+    local scale = native.base * MINIMAP_BASE_SCALE * gMult * Size(modules[key], AW.settings.sizes[key]) / 100
     if math.abs(scale - current) >= .001 then SetNativeScale(frame, scale) end
     native.applied = scale
 end
@@ -343,7 +346,6 @@ local function MaskNative()
     MaskTree(_G.AzerothSurvivorsMinimapStatusButton)
     MaskTree(_G.AZSMapClock)
     MaskTree(_G.AZSMapInfo)
-    MaskTree(_G.TimeManagerClockButton)
     for i = 1, 5 do
         local bar = _G["AzerothSurvivorsActionBar" .. i]
         if bar then
@@ -422,12 +424,37 @@ local function SyncNativePartyMask(force)
     for i = 1, 4 do fn(_G["PartyMemberFrame" .. i]) end
 end
 
+local function SyncNativeReviveMask(force)
+    local hideNative = AW.active == true and AW.settings ~= nil and AW.settings.revive ~= false
+    if not force and RT.lastReviveMasked == hideNative then return end
+    RT.lastReviveMasked = hideNative
+    local fn = hideNative and MaskTree or UnmaskTree
+    fn(_G.AzerothSurvivorsSurvivorsReviveBar)
+end
+
 local function SyncStatsOnTop()
     if not AZS_SetOnTopOfScreens or not modules.stats or not modules.stats.frame then return end
     local want = AW.active == true and AW.settings ~= nil and AW.settings.stats == true and AW.settings.statsOnTop ~= false
     if RT.lastStatsOnTop ~= want then
         RT.lastStatsOnTop = want
         AZS_SetOnTopOfScreens(modules.stats.frame, want)
+    end
+end
+
+local function SyncWatchAvoidance(force)
+    local bar = _G.AZSWatchBar
+    local watching = AW.active == true and bar ~= nil and bar:IsShown() ~= nil and bar:IsShown() ~= false
+    local customRun = AW.settings and AW.settings.positions and AW.settings.positions.run ~= nil
+    local avoid = watching and not customRun
+    if not force and RT.lastWatchAvoid == avoid then return end
+    RT.lastWatchAvoid = avoid
+    if avoid then
+        panels.run:ClearAllPoints()
+        panels.run:SetPoint("TOP", bar, "BOTTOM", 0, -8)
+        Position(bossWatch.watch)
+    else
+        Position(panels.run)
+        Position(bossWatch.watch)
     end
 end
 
@@ -443,15 +470,20 @@ local function Switch(activeNow)
         end
         SyncOptionalHudParts()
         SyncNativePartyMask(true)
+        SyncNativeReviveMask(true)
         if SendAddonMessage and (not AZS_METER or #AZS_METER == 0) then
             pcall(SendAddonMessage, "AZSMREQ", "full", "PARTY")
         end
         MaskNative()
         deck.OnSwitch(true)
         AW.root:Show()
+        SyncWatchAvoidance(true)
         EnsureVaultHook(true)
     else
         lastVaultAnchor = nil
+        RT.lastPartyMasked = nil
+        RT.lastReviveMasked = nil
+        RT.lastWatchAvoid = nil
         for frame, state in pairs(nativeFrames) do
             nativeFrames[frame] = nil
             frame:SetAlpha(state.alpha)
@@ -460,6 +492,7 @@ local function Switch(activeNow)
         guides.UndockShortcuts()
         deck.OnSwitch(false)
         units.resetVisuals()
+        revive.update(false)
         panels.resetAlpha()
         alerts.reset()
         for part in pairs(hiddenParts) do AZS_SetHudShown(part, true) end
@@ -481,6 +514,7 @@ local function Animate(delta)
     RT.pulseClock = RT.pulseClock + delta
     units.animate(delta, RT.pulseClock)
     party.animate(delta, RT.pulseClock)
+    revive.animate(delta)
     bossWatch.animate(delta, RT.pulseClock)
     deck.animate(delta, RT.pulseClock)
     guides.animate(delta)
@@ -509,11 +543,14 @@ local function Refresh()
     if not AW.active then return end
     SyncOptionalHudParts()
     SyncNativePartyMask()
+    SyncNativeReviveMask()
     SyncStatsOnTop()
+    SyncWatchAvoidance()
     if RT.nativeSyncElapsed >= 1.5 then
         RT.nativeSyncElapsed = 0
         MaskNative()
         SyncNativePartyMask(true)
+        SyncNativeReviveMask(true)
         StyleMinimap()
         ScaleNative("map")
     end
@@ -528,6 +565,7 @@ local function Refresh()
     AW.FilterNameplates(settings.nameplates)
     units.update(run, now)
     party.update(AW.editing)
+    revive.update(AW.editing)
     guides.update()
     alerts.update(AW.editing)
     RefreshMapClock()
@@ -575,6 +613,68 @@ local function ResetFrame(frame)
 end
 AW.EDIT.resetFrame = ResetFrame
 
+local function ApplyAllLayout()
+    local settings = AW.settings
+    if not settings then return end
+    SelectTheme(AW.themes[settings.theme] and settings.theme or AW.themeAliases[settings.theme] or "brass")
+    AW.SetChatSize(tonumber(settings.chatWidth) or 370, tonumber(settings.chatHeight) or 180)
+    if AW.SetMeterSize then
+        AW.SetMeterSize(tonumber(settings.meterWidth) or 288, tonumber(settings.meterHeight) or 176)
+    end
+    for _, key in ipairs(LAYOUT_ORDER) do
+        local module = modules[key]
+        if module then ApplySize(module, Size(module, settings.sizes[key])) end
+    end
+    ScaleNative("map")
+    for _, frame in ipairs(groups) do Position(frame) end
+    deck.ThemeGeometry()
+    deck.PlaceDash()
+    Position(guides.caches)
+    Position(guides.encounters)
+    Position(deck.upgrades)
+    if AW.active then
+        SyncOptionalHudParts()
+        SyncNativePartyMask(true)
+        SyncNativeReviveMask(true)
+        SyncStatsOnTop()
+        SyncWatchAvoidance(true)
+    end
+    Refresh()
+    if AW.settingsPanel then
+        AW.settingsPanel:ReadOptions()
+        AW.settingsPanel:ReadPosition(true)
+    end
+end
+AW.OnProfileApplied = ApplyAllLayout
+
+local function SetGlobalScale(percent)
+    local settings = AW.settings
+    if not settings then return end
+    local snapped = math.max(70, math.min(140, math.floor((tonumber(percent) or 100) / 5 + .5) * 5))
+    settings.globalScale = snapped
+    for _, key in ipairs(LAYOUT_ORDER) do
+        local module = modules[key]
+        if module and key ~= "settings" then
+            ApplySize(module, Size(module, settings.sizes[key]))
+        end
+    end
+    ScaleNative("map")
+    deck.ThemeGeometry()
+    deck.PlaceDash()
+    Position(guides.caches)
+    Position(guides.encounters)
+    Position(deck.upgrades)
+    SyncWatchAvoidance(true)
+    if AW.settingsPanel then
+        AW.settingsPanel:ReadOptions()
+        AW.settingsPanel:ReadPosition(false)
+    end
+end
+
+local function ResetAllLayout()
+    AW.ApplyLayoutPreset("default")
+end
+
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("ADDON_LOADED")
 watcher:RegisterEvent("PLAYER_LEAVING_WORLD")
@@ -608,10 +708,6 @@ watcher:SetScript("OnEvent", function(_, event, name)
             settings.v130DefaultBaselineMigrated = true
         end
         settings.nameplates = settings.nameplates or { normal = false, elite = true, guardian = true, boss = true }
-        AW.SetChatSize(tonumber(settings.chatWidth) or 370, tonumber(settings.chatHeight) or 180)
-        if AW.SetMeterSize then
-            AW.SetMeterSize(tonumber(settings.meterWidth) or 288, tonumber(settings.meterHeight) or 176)
-        end
         if settings.grid ~= 8 and settings.grid ~= 16 and settings.grid ~= 32 then settings.grid = 16 end
         if settings.snap == nil then settings.snap = false end
         if settings.cacheGuide == nil then settings.cacheGuide = true end
@@ -620,10 +716,17 @@ watcher:SetScript("OnEvent", function(_, event, name)
         if settings.tracker == nil then settings.tracker = AZS_Setting("tracker") ~= false end
         if settings.panelAlpha == nil then settings.panelAlpha = 90 end
         if settings.bannerAlpha == nil then settings.bannerAlpha = 90 end
+        if settings.globalScale == nil then settings.globalScale = 100 end
+        if not settings.preset then settings.preset = "default" end
         if settings.combatFadePanels == nil then settings.combatFadePanels = false end
         if settings.lowHpAlert == nil then settings.lowHpAlert = true end
-        for _, key in ipairs({ "runBar", "lairs", "stats", "meter", "banner", "loot", "statsOnTop", "party" }) do
+        for _, key in ipairs({ "runBar", "lairs", "stats", "meter", "banner", "loot", "statsOnTop", "party", "revive" }) do
             if settings[key] == nil then settings[key] = true end
+        end
+
+        AW.SetChatSize(tonumber(settings.chatWidth) or 370, tonumber(settings.chatHeight) or 180)
+        if AW.SetMeterSize then
+            AW.SetMeterSize(tonumber(settings.meterWidth) or 288, tonumber(settings.meterHeight) or 176)
         end
 
         local layout = {}
@@ -653,6 +756,12 @@ watcher:SetScript("OnEvent", function(_, event, name)
                 end
                 SetSizePercent(module, 100)
             end,
+            GetGlobalScale = function() return math.max(70, math.min(140, tonumber(settings.globalScale) or 100)) end,
+            SetGlobalScale = SetGlobalScale,
+            ApplyPreset = AW.ApplyLayoutPreset,
+            ExportProfile = AW.ExportProfile,
+            ImportProfile = AW.ImportProfile,
+            ResetAll = ResetAllLayout,
             GetChatSize = function() return settings.chatWidth, settings.chatHeight end,
             SetChatSize = AW.SetChatSize,
             GetMeterSize = function() return settings.meterWidth or 288, settings.meterHeight or 176 end,

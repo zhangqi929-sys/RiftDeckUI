@@ -10,6 +10,10 @@ function AW.EncounterClock(seconds)
     return string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 
+local function CompareKeyBosses(a, b)
+    return a.ends < b.ends or (a.ends == b.ends and a.key < b.key)
+end
+
 local function Unmask(frame)
     if not frame then return end
     local alpha = masked[frame]
@@ -92,7 +96,7 @@ function AW.KeyBosses()
         if present[token] ~= link.ends then links[token] = nil end
     end
     if count > 1 then
-        table.sort(keys, function(a, b) return a.ends < b.ends or (a.ends == b.ends and a.key < b.key) end)
+        table.sort(keys, CompareKeyBosses)
     end
     return keys, held
 end

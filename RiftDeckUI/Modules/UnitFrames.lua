@@ -1,6 +1,6 @@
 local _, AW = ...
 local MEDIA, L = AW.MEDIA, AW.L
-local Tint, Texture, Picture, Text = AW.Tint, AW.Texture, AW.Picture, AW.Text
+local Tint, Texture, Picture, Rotate, Text = AW.Tint, AW.Texture, AW.Picture, AW.Rotate, AW.Text
 local Group, StatusBar, Compact, SmoothBar = AW.Group, AW.StatusBar, AW.Compact, AW.SmoothBar
 
 local RANK_GEM_COLORS = {
@@ -533,13 +533,51 @@ local function BuildPartySlot(parent, index)
         end
         GameTooltip:Show()
     end)
+    local guide = CreateFrame("Frame", nil, slot)
+    guide:SetSize(64, 22)
+    guide:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    guide:SetBackdropColor(.05, .07, .11, .94)
+    guide:SetBackdropBorderColor(.95, .28, .24, .90)
+    guide:SetFrameLevel(bezel:GetFrameLevel() + 2)
+    guide:Hide()
+    guide.arrow = Picture(guide, MEDIA .. "shared\\guide-arrow.blp", "OVERLAY", 13, 13)
+    guide.arrow:ClearAllPoints()
+    guide.arrow:SetPoint("LEFT", guide, "LEFT", 5, 0)
+    guide.arrow:SetVertexColor(1, .34, .28, 1)
+    guide.dist = Text(guide, "GameFontHighlightSmall", "cream", true)
+    guide.dist:SetShadowOffset(0, 0)
+    do
+        local f = guide.dist:GetFont()
+        if f then guide.dist:SetFont(f, 10, "OUTLINE") end
+    end
+    guide.dist:SetPoint("LEFT", guide.arrow, "RIGHT", 3, 0)
+    guide.dist:SetWidth(38)
+    guide.dist:SetJustifyH("CENTER")
+    guide.dist:SetWordWrap(false)
+    slot.guide = guide
+    function slot:AnchorGuide(flipLeft)
+        if self.guideFlip == flipLeft then return end
+        self.guideFlip = flipLeft
+        self.guide:ClearAllPoints()
+        if flipLeft then
+            self.guide:SetPoint("RIGHT", self, "LEFT", -6, 0)
+        else
+            self.guide:SetPoint("LEFT", self, "RIGHT", 6, 0)
+        end
+    end
+    slot:AnchorGuide(false)
+
     btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return slot
 end
 
 function AW.CreatePartyFrames()
     local frame = Group("party", L("Party frames", "队友框体"), PARTY_SLOT_W, PARTY_MAX_SLOTS * PARTY_STRIDE - 3, "TOPLEFT", 22, -168)
-    local slots, downedByName, roster = {}, {}, {}
+    local slots, downedByName, downedFriendByName, downedAnchors, roster, rosterPool = {}, {}, {}, {}, {}, {}
     for i = 1, PARTY_MAX_SLOTS do slots[i] = BuildPartySlot(frame, i) end
 
     local function PaintMember(slot, unit, isLeader)
@@ -554,6 +592,7 @@ function AW.CreatePartyFrames()
         local downed = (reviveShare ~= nil) or (connected and (hp <= 0 or isDead))
 
         slot.unit = unit
+        slot.memberName = name
         slot.isLeader = isLeader == true
         slot.downed = downed
         slot.reviveShare = reviveShare or 0
@@ -681,26 +720,86 @@ function AW.CreatePartyFrames()
         slot:Show()
     end
 
+    local function UpdateSlotGuide(slot, flipLeft, pos, view)
+        local guide = slot.guide
+        if not slot:IsShown() or not slot.downed then
+            guide.targetAngle = nil
+            guide:Hide()
+            return
+        end
+        slot:AnchorGuide(flipLeft)
+        if not slot.unit then
+            guide.targetAngle = nil
+            guide.shownAngle = -.65
+            Rotate(guide.arrow, -.65)
+            guide.arrow:Show()
+            guide.dist:SetText("18m")
+            guide.dist:SetTextColor(1, .88, .72)
+            guide:Show()
+            return
+        end
+        local guid = UnitGUID(slot.unit)
+        local anchor = downedAnchors[slot.unit] or (guid and downedAnchors[guid]) or (slot.memberName and downedAnchors[slot.memberName])
+        if anchor and anchor.positionAvailable and anchor.x and anchor.y and pos then
+            local dx, dy = anchor.x - pos.x, anchor.y - pos.y
+            local dist = math.sqrt(dx * dx + dy * dy)
+            guide.targetAngle = AW.ScreenBearing and AW.ScreenBearing(pos, anchor) or (math.atan2(-dy, dx) + (pos.facing or 0))
+            if not guide:IsShown() or not guide.shownAngle then
+                guide.shownAngle = guide.targetAngle
+                Rotate(guide.arrow, guide.shownAngle)
+            end
+            guide.arrow:Show()
+            guide.dist:SetText(string.format("%dm", math.floor(dist + .5)))
+            guide.dist:SetTextColor(1, .88, .72)
+            guide:Show()
+            return
+        end
+        local friend = slot.memberName and downedFriendByName[slot.memberName]
+        if friend and friend.mx and friend.my and view and AZS_MinimapOffset then
+            local ox, oy = AZS_MinimapOffset(friend.mx, friend.my, view)
+            if ox and oy then
+                guide.targetAngle = math.atan2(ox, oy)
+                if not guide:IsShown() or not guide.shownAngle then
+                    guide.shownAngle = guide.targetAngle
+                    Rotate(guide.arrow, guide.shownAngle)
+                end
+                guide.arrow:Show()
+                guide.dist:SetText(L("Far", "较远"))
+                guide.dist:SetTextColor(1, .76, .52)
+                guide:Show()
+                return
+            end
+        end
+        guide.targetAngle = nil
+        guide:Hide()
+    end
+
     local function Update(editing)
         local enabled = not AW.settings or AW.settings.party ~= false
         if not enabled then
-            for i = 1, PARTY_MAX_SLOTS do slots[i]:Hide() end
+            for i = 1, PARTY_MAX_SLOTS do
+                slots[i].guide:Hide()
+                slots[i]:Hide()
+            end
             frame:Hide()
             return
         end
 
         wipe(roster)
+        local rCount = 0
         local raidCount = GetNumRaidMembers and GetNumRaidMembers() or 0
         if raidCount > 0 then
             for i = 1, raidCount do
                 local unit = "raid" .. i
                 if UnitExists(unit) and not UnitIsUnit(unit, "player") then
                     local _, rank = GetRaidRosterInfo(i)
-                    roster[#roster + 1] = {
-                        unit = unit,
-                        leader = (rank == 2) or (UnitIsPartyLeader and UnitIsPartyLeader(unit)),
-                    }
-                    if #roster >= PARTY_MAX_SLOTS then break end
+                    rCount = rCount + 1
+                    local entry = rosterPool[rCount]
+                    if not entry then entry = {}; rosterPool[rCount] = entry end
+                    entry.unit = unit
+                    entry.leader = (rank == 2) or (UnitIsPartyLeader and UnitIsPartyLeader(unit))
+                    roster[rCount] = entry
+                    if rCount >= PARTY_MAX_SLOTS then break end
                 end
             end
         else
@@ -708,34 +807,49 @@ function AW.CreatePartyFrames()
             for i = 1, partyCount do
                 local unit = "party" .. i
                 if UnitExists(unit) then
-                    roster[#roster + 1] = {
-                        unit = unit,
-                        leader = UnitIsPartyLeader and UnitIsPartyLeader(unit),
-                    }
-                    if #roster >= PARTY_MAX_SLOTS then break end
+                    rCount = rCount + 1
+                    local entry = rosterPool[rCount]
+                    if not entry then entry = {}; rosterPool[rCount] = entry end
+                    entry.unit = unit
+                    entry.leader = UnitIsPartyLeader and UnitIsPartyLeader(unit)
+                    roster[rCount] = entry
+                    if rCount >= PARTY_MAX_SLOTS then break end
                 end
             end
         end
 
-        if #roster == 0 and not editing then
-            for i = 1, PARTY_MAX_SLOTS do slots[i]:Hide() end
+        if rCount == 0 and not editing then
+            for i = 1, PARTY_MAX_SLOTS do
+                slots[i].guide:Hide()
+                slots[i]:Hide()
+            end
             frame:Hide()
             return
         end
 
         frame:Show()
         wipe(downedByName)
-        for _, f in ipairs((AZS_REVIVE and AZS_REVIVE.friends) or {}) do
-            if f.name then downedByName[tostring(f.name)] = tonumber(f.share) or 0 end
+        wipe(downedFriendByName)
+        local rev = (AZS_GetRevive and AZS_GetRevive()) or AZS_REVIVE
+        local hasDowned = false
+        for _, f in ipairs((rev and rev.friends) or {}) do
+            if f.name then
+                local fname = tostring(f.name)
+                downedByName[fname] = tonumber(f.share) or 0
+                downedFriendByName[fname] = f
+                hasDowned = true
+            end
         end
 
-        if #roster > 0 then
+        if rCount > 0 then
             for i = 1, PARTY_MAX_SLOTS do
                 local info = roster[i]
                 if info then
                     PaintMember(slots[i], info.unit, info.leader)
+                    if slots[i].downed then hasDowned = true end
                 else
-                    slots[i].unit, slots[i].downed = nil, false
+                    slots[i].unit, slots[i].memberName, slots[i].downed = nil, nil, false
+                    slots[i].guide:Hide()
                     slots[i]:Hide()
                 end
             end
@@ -744,11 +858,39 @@ function AW.CreatePartyFrames()
                 local p = PARTY_PREVIEW[i]
                 if p then
                     PaintPreview(slots[i], p)
+                    if slots[i].downed then hasDowned = true end
                 else
-                    slots[i].unit, slots[i].downed = nil, false
+                    slots[i].unit, slots[i].memberName, slots[i].downed = nil, nil, false
+                    slots[i].guide:Hide()
                     slots[i]:Hide()
                 end
             end
+        end
+
+        if not hasDowned then
+            for i = 1, PARTY_MAX_SLOTS do slots[i].guide:Hide() end
+            return
+        end
+
+        local uiW = UIParent and UIParent:GetWidth() or 0
+        local cx = frame:GetCenter()
+        local flipLeft = cx and uiW > 0 and (cx > uiW * .5) or false
+        local pos, view
+        if rCount > 0 then
+            wipe(downedAnchors)
+            local list = AZS_GetDownedPartyMembers and AZS_GetDownedPartyMembers()
+            if list then
+                for _, entry in ipairs(list) do
+                    if entry.unit then downedAnchors[entry.unit] = entry end
+                    if entry.guid then downedAnchors[entry.guid] = entry end
+                    if entry.name then downedAnchors[tostring(entry.name)] = entry end
+                end
+            end
+            pos = AZS_GetPlayerPosition and AZS_GetPlayerPosition()
+            view = AZS_MinimapView and AZS_MinimapView()
+        end
+        for i = 1, PARTY_MAX_SLOTS do
+            UpdateSlotGuide(slots[i], flipLeft, pos, view)
         end
     end
 
@@ -769,8 +911,140 @@ function AW.CreatePartyFrames()
                 if slot.downed then
                     slot.downWash:SetAlpha(.26 + .24 * (.5 + .5 * math.sin(clock * 5.0)))
                 end
+                local guide = slot.guide
+                if guide:IsShown() and guide.targetAngle and guide.arrow:IsShown() then
+                    local gcur = guide.shownAngle or guide.targetAngle
+                    local diff = (guide.targetAngle - gcur + math.pi) % (2 * math.pi) - math.pi
+                    gcur = math.abs(diff) < .01 and guide.targetAngle or (gcur + diff * math.min(1, delta * 14))
+                    guide.shownAngle = gcur
+                    Rotate(guide.arrow, gcur)
+                end
             end
         end
+    end
+
+    return { frame = frame, update = Update, animate = Animate }
+end
+
+function AW.CreateReviveBar()
+    local frame = Group("revive", L("Revive progress", "倒地与复活条"), 236, 46, "CENTER", 0, -96)
+    frame:Hide()
+
+    local bezel = CreateFrame("Frame", nil, frame)
+    bezel:SetAllPoints()
+    bezel:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    bezel:SetBackdropColor(.04, .06, .09, .94)
+    Tint(bezel, "SetBackdropBorderColor", "edge")
+
+    local sheen = bezel:CreateTexture(nil, "BORDER")
+    sheen:SetPoint("TOPLEFT", 1, -1)
+    sheen:SetPoint("TOPRIGHT", -1, -1)
+    sheen:SetHeight(1)
+    sheen:SetTexture(1, 1, 1, .10)
+
+    local title = Text(bezel, "GameFontHighlightSmall", "gold", true)
+    title:SetShadowOffset(0, 0)
+    do
+        local f = title:GetFont()
+        if f then title:SetFont(f, 11, "OUTLINE") end
+    end
+    title:SetPoint("TOPLEFT", bezel, "TOPLEFT", 10, -5)
+    title:SetJustifyH("LEFT")
+
+    local hint = Text(bezel, "GameFontHighlightSmall", "cream", true)
+    hint:SetShadowOffset(0, 0)
+    do
+        local f = hint:GetFont()
+        if f then hint:SetFont(f, 10, "OUTLINE") end
+    end
+    hint:SetPoint("TOPRIGHT", bezel, "TOPRIGHT", -10, -6)
+    hint:SetWidth(116)
+    hint:SetWordWrap(false)
+    hint:SetJustifyH("RIGHT")
+
+    local bar = StatusBar(bezel, 216, 14, "gold", false)
+    bar:SetPoint("BOTTOM", bezel, "BOTTOM", 0, 7)
+    bar:SetMinMaxValues(0, 1)
+    bar.targetValue, bar.shownValue = 0, 0
+
+    local barOverlay = CreateFrame("Frame", nil, bar)
+    barOverlay:SetAllPoints()
+    barOverlay:SetFrameLevel(bar:GetFrameLevel() + 2)
+
+    local pctText = Text(barOverlay, "GameFontHighlightSmall", "cream", true)
+    pctText:SetShadowOffset(0, 0)
+    do
+        local f = pctText:GetFont()
+        if f then pctText:SetFont(f, 10, "OUTLINE") end
+    end
+    pctText:SetPoint("CENTER", barOverlay, "CENTER", 0, 0)
+    pctText:SetTextColor(1, 1, 1, 1)
+
+    local function Update(editing)
+        if AW.settings and AW.settings.revive == false then
+            bar.targetValue, bar.shownValue = 0, 0
+            frame:Hide()
+            return
+        end
+        local r = (AZS_GetRevive and AZS_GetRevive()) or AZS_REVIVE
+        local isDown = r and tonumber(r.down) == 1
+        local reviving = not isDown and r and type(r.reviving) == "string" and r.reviving ~= "" and r.reviving or nil
+        if not isDown and not reviving and not editing then
+            bar.targetValue, bar.shownValue = 0, 0
+            frame:Hide()
+            return
+        end
+
+        local wasShown = frame:IsShown()
+        local share
+        if isDown then
+            share = math.max(0, math.min(1, tonumber(r.share) or 0))
+            title:SetText(L("You are down", "你已倒地"))
+            title:SetTextColor(1, .44, .40)
+            local helper = type(r.by) == "string" and r.by ~= "" and r.by or nil
+            hint:SetText(helper and string.format(L("%s reviving", "%s 正在救援"), helper) or L("Wait for ally", "等待队友救援"))
+            bezel:SetBackdropBorderColor(.96, .30, .26, 1)
+            bar:SetStatusBarColor(.92, .34, .28)
+        elseif reviving then
+            share = math.max(0, math.min(1, tonumber(r.rshare) or 0))
+            title:SetText(string.format(L("Reviving %s", "救援 %s"), reviving))
+            title:SetTextColor(.56, .95, .68)
+            hint:SetText(L("Stay close", "保持靠近完成救援"))
+            bezel:SetBackdropBorderColor(.36, .88, .56, 1)
+            bar:SetStatusBarColor(.34, .86, .56)
+        else
+            share = .64
+            title:SetText(L("Reviving Ally", "救援进度预览"))
+            title:SetTextColor(.56, .95, .68)
+            hint:SetText(L("Stay close", "保持靠近完成救援"))
+            bezel:SetBackdropBorderColor(.36, .88, .56, 1)
+            bar:SetStatusBarColor(.34, .86, .56)
+        end
+
+        bar.targetValue = share
+        if not wasShown then
+            bar.shownValue = share
+            bar:SetValue(share)
+        end
+        pctText:SetFormattedText("%d%%", math.floor(share * 100 + .5))
+        frame:Show()
+    end
+
+    local function Animate(delta)
+        if not frame:IsShown() then return end
+        local dst = bar.targetValue or 0
+        local cur = bar.shownValue or dst
+        if math.abs(cur - dst) < .004 then
+            cur = dst
+        else
+            cur = cur + (dst - cur) * math.min(1, delta * 14)
+        end
+        bar.shownValue = cur
+        bar:SetValue(cur)
     end
 
     return { frame = frame, update = Update, animate = Animate }

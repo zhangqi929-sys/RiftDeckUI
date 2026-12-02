@@ -80,6 +80,71 @@ AW.defaultPositions = {
     lairs     = { x = 736,  y = 16,   width = DEFAULT_W, height = DEFAULT_H },
     loot      = { x = 416,  y = 232,  width = DEFAULT_W, height = DEFAULT_H },
     meter     = { x = 696,  y = -376, width = DEFAULT_W, height = DEFAULT_H },
+    revive    = { x = 0,    y = -96,  width = DEFAULT_W, height = DEFAULT_H },
+}
+
+-- Side edge frames hug screen borders on ultrawide monitors (width > height * 1.85)
+AW.edgePanelKeys = {
+    stats = true,
+    party = true,
+    chat = true,
+    shortcuts = true,
+    tracker = true,
+    lairs = true,
+    meter = true,
+}
+
+AW.layoutPresets = {
+    default = {
+        globalScale = 100,
+        chatWidth = 360,
+        chatHeight = 160,
+        sizes = {},
+        positions = {},
+    },
+    compact = {
+        globalScale = 92,
+        chatWidth = 340,
+        chatHeight = 148,
+        sizes = {
+            skills = 94, upgrades = 94, player = 94, target = 94,
+            buffs = 92, debuffs = 92, stats = 92, party = 94,
+            tracker = 92, lairs = 92, meter = 92, revive = 94,
+        },
+        positions = {
+            skills    = { x = 0,    y = -384, width = DEFAULT_W, height = DEFAULT_H },
+            upgrades  = { x = 0,    y = -266, width = DEFAULT_W, height = DEFAULT_H },
+            player    = { x = -258, y = -132, width = DEFAULT_W, height = DEFAULT_H },
+            target    = { x = 258,  y = -132, width = DEFAULT_W, height = DEFAULT_H },
+            buffs     = { x = 0,    y = -298, width = DEFAULT_W, height = DEFAULT_H },
+            debuffs   = { x = 268,  y = -92,  width = DEFAULT_W, height = DEFAULT_H },
+            deploy    = { x = -250, y = -184, width = DEFAULT_W, height = DEFAULT_H },
+            cache     = { x = -288, y = 118,  width = DEFAULT_W, height = DEFAULT_H },
+            boss      = { x = 288,  y = 118,  width = DEFAULT_W, height = DEFAULT_H },
+            banner    = { x = 0,    y = 266,  width = DEFAULT_W, height = DEFAULT_H },
+            revive    = { x = 0,    y = -90,  width = DEFAULT_W, height = DEFAULT_H },
+        },
+    },
+    ultrawide = {
+        globalScale = 100,
+        chatWidth = 400,
+        chatHeight = 176,
+        sizes = {},
+        positions = {
+            player    = { x = -280, y = -130, width = DEFAULT_W, height = DEFAULT_H },
+            target    = { x = 280,  y = -130, width = DEFAULT_W, height = DEFAULT_H },
+            cache     = { x = -312, y = 130,  width = DEFAULT_W, height = DEFAULT_H },
+            boss      = { x = 312,  y = 130,  width = DEFAULT_W, height = DEFAULT_H },
+            stats     = { x = -748, y = 392,  width = DEFAULT_W, height = DEFAULT_H, edge = true },
+            party     = { x = -760, y = 104,  width = DEFAULT_W, height = DEFAULT_H, edge = true },
+            chat      = { x = -640, y = -342, width = DEFAULT_W, height = DEFAULT_H, edge = true },
+            shortcuts = { x = -742, y = -450, width = DEFAULT_W, height = DEFAULT_H, edge = true },
+            tracker   = { x = 744,  y = 166,  width = DEFAULT_W, height = DEFAULT_H, edge = true },
+            lairs     = { x = 744,  y = 18,   width = DEFAULT_W, height = DEFAULT_H, edge = true },
+            loot      = { x = 516,  y = 232,  width = DEFAULT_W, height = DEFAULT_H },
+            meter     = { x = 708,  y = -376, width = DEFAULT_W, height = DEFAULT_H, edge = true },
+        },
+    },
 }
 
 -- Baseline scale multipliers so all calibrated frame sizes equal 100%
