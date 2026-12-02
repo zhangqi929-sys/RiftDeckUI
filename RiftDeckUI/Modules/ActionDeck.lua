@@ -69,11 +69,12 @@ local function CurrencyValue(value)
 end
 
 local function DashArc(texture, angle, degrees, left)
-    local step = math.max(0, math.min(60, math.floor(degrees / 6 + .5)))
-    texture:SetShown(step > 1)
-    if step <= 1 then return end
-    local u, v = (step % 8 + .5) / 8, (math.floor(step / 8) + .5) / 8
-    local c, s = math.cos(angle) * 42 / 1024, math.sin(angle) * 42 / 1024
+    local step = math.max(0, math.min(25, math.floor(degrees / 6 + .5)))
+    texture:SetShown(step >= 1)
+    if step < 1 then return 0 end
+    local idx = step - 1
+    local u, v = ((idx % 5) * 204 + 102) / 1024, (math.floor(idx / 5) * 204 + 102) / 1024
+    local c, s = math.cos(angle) * 70 / 1024, math.sin(angle) * 70 / 1024
     if left then
         texture:SetTexCoord(u + c - s, v - s - c, u + c + s, v - s + c,
                             u - c - s, v + s - c, u - c + s, v + s + c)
@@ -81,6 +82,7 @@ local function DashArc(texture, angle, degrees, left)
         texture:SetTexCoord(u - c - s, v + s - c, u - c + s, v + s + c,
                             u + c - s, v - s - c, u + c + s, v - s + c)
     end
+    return step * 6
 end
 
 function AW.CreateActionDeck()
@@ -241,9 +243,23 @@ function AW.CreateActionDeck()
         local textLayer = CreateFrame("Frame", nil, dashDock)
         textLayer:SetAllPoints()
         textLayer:SetFrameLevel(dashDock:GetFrameLevel() + 2)
-        dashDock.key = Text(textLayer, "GameFontHighlightSmall", "cream", true)
+        local badge = CreateFrame("Frame", nil, textLayer)
+        badge:SetSize(52, 22)
+        badge:SetPoint("CENTER", dashDock, "CENTER", 0, -52)
+        badge.bg = Texture(badge, "panel-pill", "BACKGROUND", 52, 22)
+        badge.bg:SetAllPoints(badge)
+        badge.glint = badge:CreateTexture(nil, "BORDER")
+        badge.glint:SetPoint("TOPLEFT", 9, -2)
+        badge.glint:SetPoint("TOPRIGHT", -9, -2)
+        badge.glint:SetHeight(1)
+        badge.glint:SetTexture("Interface\\Buttons\\WHITE8X8")
+        badge.glint:SetBlendMode("ADD")
+        Tint(badge.glint, "SetVertexColor", "charge")
+        dashDock.badge = badge
+        dashDock.key = Text(badge, "NumberFontNormal", "cream", true)
+        dashDock.key:SetPoint("CENTER", badge, "CENTER", 0, 0)
         local keyFont = dashDock.key:GetFont()
-        dashDock.key:SetFont(keyFont, 11, "OUTLINE")
+        dashDock.key:SetFont(keyFont, 15, "OUTLINE")
         dashDock.padGlyph = AW.CreatePadGlyph(dashDock.key, "RT")
     end
     if dash then
@@ -251,9 +267,15 @@ function AW.CreateActionDeck()
         dashDock.arcLayer:SetAllPoints(dashDock)
         dashDock.arcLayer:SetFrameLevel(dashDock:GetFrameLevel() + 1)
         for i = 1, #dash.pips do
-            local track = Texture(dashDock.arcLayer, "dash-arcs", "ARTWORK", 1, 1, true)
-            local fill = Texture(dashDock.arcLayer, "dash-arcs", "OVERLAY", 1, 1, true)
-            dashDock.charges[i] = { track = track, fill = fill }
+            local track = Texture(dashDock.arcLayer, "dash-arcs-body",  "BACKGROUND", 1, 1, true)
+            local glow  = Texture(dashDock.arcLayer, "dash-arcs-halo",  "BORDER",     1, 1, true)
+            glow:SetBlendMode("ADD")
+            local fill  = Texture(dashDock.arcLayer, "dash-arcs-body",  "ARTWORK",    1, 1, true)
+            local ridge = Texture(dashDock.arcLayer, "dash-arcs-ridge", "OVERLAY",    1, 1, true)
+            local spark = Texture(dashDock.arcLayer, "dash-spark",      "OVERLAY",   22, 22, true)
+            spark:SetBlendMode("ADD")
+            spark:Hide()
+            dashDock.charges[i] = { track = track, glow = glow, fill = fill, ridge = ridge, spark = spark }
         end
     end
 
@@ -334,8 +356,13 @@ function AW.CreateActionDeck()
         local mount = layout.dash
         PlaceDeckPart(dashDock, mount)
         dashDock.icon:SetSize(mount.icon, mount.icon)
-        dashDock.key:ClearAllPoints()
-        dashDock.key:SetPoint("CENTER", dashDock, "CENTER", 0, mount.labelY)
+        local compactBadge = (mount.w or 85) < 70
+        dashDock.badgeBaseW = compactBadge and 42 or 52
+        dashDock.badge:SetSize(dashDock.badgeBaseW, compactBadge and 19 or 22)
+        dashDock.badge:ClearAllPoints()
+        dashDock.badge:SetPoint("CENTER", dashDock, "CENTER", 0, compactBadge and mount.labelY or (mount.labelY - 10))
+        local keyFont = dashDock.key:GetFont()
+        dashDock.key:SetFont(keyFont, compactBadge and 13 or 15, "OUTLINE")
         if dashDock.arcLayer then
             if mount.arcY then
                 dashDock.arcLayer:SetFrameLevel(chassis:GetFrameLevel() + 1)
@@ -343,13 +370,15 @@ function AW.CreateActionDeck()
                 dashDock.arcLayer:SetFrameLevel(dashDock:GetFrameLevel() + 1)
             end
         end
-        local size = mount.ring / .92
+        local size = mount.ring * (70 / 56)
+        local sparkSz = math.max(20, math.floor(mount.ring * .28 + .5))
         for _, segment in ipairs(dashDock.charges) do
-            for _, layer in ipairs({ segment.track, segment.fill }) do
+            for _, layer in ipairs({ segment.track, segment.glow, segment.fill, segment.ridge }) do
                 layer:SetSize(size, size)
                 layer:ClearAllPoints()
                 layer:SetPoint("CENTER", dashDock, "CENTER", 0, mount.arcY or 0)
             end
+            segment.spark:SetSize(sparkSz, sparkSz)
         end
     end
 
@@ -357,7 +386,8 @@ function AW.CreateActionDeck()
         if item.value == value then return end
         item.value = value
         local face = item.label:GetFont()
-        local size = AW.currentTheme.layout.wallet.text
+        local maxFit = math.max(10, math.floor((wallet:GetHeight() or 26) - 7))
+        local size = math.min(AW.currentTheme.layout.wallet.text, maxFit)
         item.label:SetFont(face, size, "OUTLINE")
         item.label:SetText(value)
         local width = item.label:GetStringWidth()
@@ -429,25 +459,54 @@ function AW.CreateActionDeck()
         local theme = AW.currentTheme
         local mount = theme.layout.dash
         local tint = theme.charge
-        local totalSpan = mount.arcSpan or (mount.arcY and 62 or 172)
-        local startDeg = mount.arcStart or 4
+        local sr, sg, sb = tint[1] ^ 1.4, tint[2] ^ 1.4, tint[3] ^ 1.4
+        local hr, hg, hb = tint[1] ^ 1.55, tint[2] ^ 1.55, tint[3] ^ 1.55
+        local totalSpan = mount.arcSpan or (mount.arcY and 62 or 150)
+        local startDeg = mount.arcStart or 15
+        local rHalf = mount.ring * .5
+        local arcY = mount.arcY or 0
         local recovering = false
         for i, segment in ipairs(dashDock.charges) do
             if i <= limit then
                 local left = i % 2 == 1
                 local sideCount = math.floor((limit + (left and 1 or 0)) / 2)
-                local span = totalSpan / sideCount
-                local angle = (startDeg + math.floor((i - 1) / 2) * span) * math.pi / 180
-                local share = slots[i] and 1 or (not recovering and progress or 0)
-                recovering = recovering or not slots[i]
-                segment.track:SetVertexColor(tint[1] * .30, tint[2] * .30, tint[3] * .34)
-                local light = slots[i] and 1 or .85
-                segment.fill:SetVertexColor(tint[1] * light, tint[2] * light, tint[3] * light)
+                local segGap = sideCount > 1 and 12 or 0
+                local slotStep = totalSpan / sideCount
+                local segStart = startDeg + math.floor((i - 1) / 2) * slotStep + segGap * .5
+                local span = math.max(6, slotStep - segGap)
+                local angle = segStart * math.pi / 180
+                local ready = slots[i] == true
+                local share = ready and 1 or (not recovering and progress or 0)
+                recovering = recovering or not ready
+                segment.track:SetVertexColor(tint[1] * .16, tint[2] * .16, tint[3] * .20, .90)
                 DashArc(segment.track, angle, span, left)
-                DashArc(segment.fill, angle, span * share, left)
+                if ready then
+                    segment.fill:SetVertexColor(sr, sg, sb, 1)
+                    segment.glow:SetVertexColor(hr, hg, hb, .76)
+                    segment.ridge:SetVertexColor(1, 1, 1, .96)
+                else
+                    segment.fill:SetVertexColor(sr * .84, sg * .84, sb * .84, .96)
+                    segment.glow:SetVertexColor(hr, hg, hb, .42)
+                    segment.ridge:SetVertexColor(1, 1, 1, .72)
+                end
+                local drawnDeg = DashArc(segment.fill, angle, span * share, left)
+                DashArc(segment.glow, angle, span * share, left)
+                DashArc(segment.ridge, angle, span * share, left)
+                if not ready and drawnDeg > 0 and share < .98 then
+                    local tipRad = (segStart + drawnDeg) * math.pi / 180
+                    segment.spark:ClearAllPoints()
+                    segment.spark:SetPoint("CENTER", dashDock, "CENTER", (left and -1 or 1) * rHalf * math.sin(tipRad), arcY + rHalf * math.cos(tipRad))
+                    segment.spark:SetVertexColor(.45 + .55 * sr, .45 + .55 * sg, .45 + .55 * sb, 1)
+                    segment.spark:Show()
+                else
+                    segment.spark:Hide()
+                end
             else
                 segment.track:Hide()
+                segment.glow:Hide()
                 segment.fill:Hide()
+                segment.ridge:Hide()
+                segment.spark:Hide()
             end
         end
     end
@@ -614,6 +673,20 @@ function AW.CreateActionDeck()
         local ready = math.max(0, math.min(limit, data.n or 0))
         if dashDock.padGlyph then dashDock.padGlyph:SetShown(AW.GamepadActive() == true) end
         dashDock.key:SetText(string.format("%d/%d", ready, limit))
+        local badgeW = math.max(dashDock.badgeBaseW or 52, math.ceil(dashDock.key:GetStringWidth() or 26) + 20)
+        dashDock.badge:SetWidth(badgeW)
+        if ready >= limit then
+            local c = AW.currentTheme.charge
+            dashDock.key:SetTextColor(.58 + .42 * c[1], .58 + .42 * c[2], .58 + .42 * c[3])
+            dashDock.badge.glint:SetAlpha(.62)
+        elseif ready > 0 then
+            local g = AW.currentTheme.gold
+            dashDock.key:SetTextColor(g[1], g[2], g[3])
+            dashDock.badge.glint:SetAlpha(.26)
+        else
+            dashDock.key:SetTextColor(.96, .48, .44)
+            dashDock.badge.glint:SetAlpha(0)
+        end
         local cardKind = AZS_CARDS and AZS_CARDS.kind
         if phase == "paused" or phase == "choosing" or cardKind == "spell" or cardKind == "jewel" then
             dashDock.hold = math.max(dashDock.hold or now, data.at or 0)

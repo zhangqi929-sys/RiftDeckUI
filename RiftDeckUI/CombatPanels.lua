@@ -531,7 +531,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
     return { update = Update, animate = Animate }
 end
 
-local METER_DEFAULT_W, METER_DEFAULT_H = 288, 176
+local METER_DEFAULT_W, METER_DEFAULT_H = 283, 193
 local METER_MIN_W, METER_MAX_W = 210, 460
 local METER_MIN_H, METER_MAX_H = 136, 440
 local METER_MAX_ROWS = 14

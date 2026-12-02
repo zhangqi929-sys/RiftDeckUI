@@ -648,8 +648,8 @@ local function ApplyLayoutPreset(presetId)
     settings.globalScale = preset.globalScale or 100
     settings.chatWidth = preset.chatWidth or 370
     settings.chatHeight = preset.chatHeight or 180
-    settings.meterWidth = 288
-    settings.meterHeight = 176
+    settings.meterWidth = 283
+    settings.meterHeight = 193
     settings.sizes = settings.sizes or {}
     wipe(settings.sizes)
     for k, v in pairs(preset.sizes or {}) do settings.sizes[k] = v end
@@ -691,12 +691,13 @@ local function ExportProfile()
     local parts = {
         "RD1",
         "th=" .. tostring(s.theme or "brass"),
+        "bs=" .. tostring(s.barStyle or "forged"),
         "pr=" .. tostring(s.preset or "default"),
         "gs=" .. tostring(math.floor((tonumber(s.globalScale) or 100) + .5)),
         "cw=" .. tostring(math.floor((tonumber(s.chatWidth) or 370) + .5)),
         "ch=" .. tostring(math.floor((tonumber(s.chatHeight) or 180) + .5)),
-        "mw=" .. tostring(math.floor((tonumber(s.meterWidth) or 288) + .5)),
-        "mh=" .. tostring(math.floor((tonumber(s.meterHeight) or 176) + .5)),
+        "mw=" .. tostring(math.floor((tonumber(s.meterWidth) or 283) + .5)),
+        "mh=" .. tostring(math.floor((tonumber(s.meterHeight) or 193) + .5)),
         "pa=" .. tostring(math.floor((tonumber(s.panelAlpha) or 90) + .5)),
         "ba=" .. tostring(math.floor((tonumber(s.bannerAlpha) or 90) + .5)),
         "gd=" .. tostring(s.grid or 16),
@@ -716,7 +717,7 @@ local function ImportProfile(raw)
     if not payload or cs:lower() ~= ProfileChecksum(payload) then
         return false, L("Profile checksum mismatch.", "配置校验失败，字符串可能不完整或已损坏。")
     end
-    local nextTheme, nextPreset, nextGs, nextCw, nextCh, nextMw, nextMh, nextPa, nextBa, nextGd
+    local nextTheme, nextBarStyle, nextPreset, nextGs, nextCw, nextCh, nextMw, nextMh, nextPa, nextBa, nextGd
     local nextFl, nextSz, nextPs = {}, {}, {}
     for seg in string.gmatch(payload, "[^|]+") do
         if seg ~= "RD1" then
@@ -724,6 +725,8 @@ local function ImportProfile(raw)
             if not k then return false, L("Malformed profile segment.", "配置段落格式错误。") end
             if k == "th" then
                 if AW.themes and AW.themes[v] then nextTheme = v end
+            elseif k == "bs" then
+                if v == "forged" or v == "blade" then nextBarStyle = v end
             elseif k == "pr" then
                 if AW.layoutPresets and AW.layoutPresets[v] then nextPreset = v end
             elseif k == "gs" then
@@ -783,6 +786,7 @@ local function ImportProfile(raw)
     local s = AW.settings
     if not s then return false, L("Settings not ready.", "设置尚未初始化。") end
     if nextTheme then s.theme = nextTheme end
+    if nextBarStyle then s.barStyle = nextBarStyle end
     s.preset = nextPreset or "default"
     s.globalScale = nextGs or 100
     if nextCw then s.chatWidth = nextCw end

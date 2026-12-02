@@ -28,6 +28,7 @@ local LAYOUT_ORDER = {
 local RT = { pulseClock = 0, elapsed = 0, nativeSyncElapsed = 0, lastStatsOnTop = nil }
 local nativeFrames, hiddenParts, alphaHooks = {}, {}, {}
 local nativeScales, nativeMapRims = {}, {}
+local Refresh
 
 local function Mask(frame)
     if not frame or nativeFrames[frame] then return end
@@ -346,6 +347,7 @@ local function MaskNative()
     MaskTree(_G.AzerothSurvivorsMinimapStatusButton)
     MaskTree(_G.AZSMapClock)
     MaskTree(_G.AZSMapInfo)
+    MaskTree(_G.AZSGroupPanel)
     for i = 1, 5 do
         local bar = _G["AzerothSurvivorsActionBar" .. i]
         if bar then
@@ -368,6 +370,7 @@ local function SelectTheme(id)
     alerts.applyTheme()
     if AW.settingsPanel then
         AW.settingsPanel:ReadOptions()
+        if AW.settingsPanel.ApplyTheme then AW.settingsPanel:ApplyTheme() end
         if AW.settingsPanel.tab == "layout" then
             AW.settingsPanel:ReadPosition(true)
         end
@@ -377,6 +380,15 @@ local function SelectTheme(id)
     end
 end
 AW.SelectTheme = SelectTheme
+
+local function SelectBarStyle(style)
+    style = (style == "blade") and "blade" or "forged"
+    if AW.settings then AW.settings.barStyle = style end
+    if units.applyBarStyle then units.applyBarStyle(style) end
+    if bossWatch.applyBarStyle then bossWatch.applyBarStyle(style) end
+    if AW.active then Refresh() end
+    if AW.settingsPanel then AW.settingsPanel:ReadOptions() end
+end
 
 local function SetSizePercent(module, percent)
     percent = Size(module, percent)
@@ -617,9 +629,10 @@ local function ApplyAllLayout()
     local settings = AW.settings
     if not settings then return end
     SelectTheme(AW.themes[settings.theme] and settings.theme or AW.themeAliases[settings.theme] or "brass")
+    SelectBarStyle(settings.barStyle)
     AW.SetChatSize(tonumber(settings.chatWidth) or 370, tonumber(settings.chatHeight) or 180)
     if AW.SetMeterSize then
-        AW.SetMeterSize(tonumber(settings.meterWidth) or 288, tonumber(settings.meterHeight) or 176)
+        AW.SetMeterSize(tonumber(settings.meterWidth) or 283, tonumber(settings.meterHeight) or 193)
     end
     for _, key in ipairs(LAYOUT_ORDER) do
         local module = modules[key]
@@ -706,6 +719,17 @@ watcher:SetScript("OnEvent", function(_, event, name)
                 end
             end
             settings.v130DefaultBaselineMigrated = true
+            settings.v141DefaultBaselineMigrated = true
+        elseif not settings.v141DefaultBaselineMigrated then
+            for _, key in ipairs({ "player", "target", "watch", "meter" }) do
+                local base = AW.defaultBaseScales and AW.defaultBaseScales[key]
+                local old = base and tonumber(settings.sizes[key])
+                if old then
+                    local converted = math.floor(old / base + .5)
+                    settings.sizes[key] = converted == 100 and nil or converted
+                end
+            end
+            settings.v141DefaultBaselineMigrated = true
         end
         settings.nameplates = settings.nameplates or { normal = false, elite = true, guardian = true, boss = true }
         if settings.grid ~= 8 and settings.grid ~= 16 and settings.grid ~= 32 then settings.grid = 16 end
@@ -718,6 +742,7 @@ watcher:SetScript("OnEvent", function(_, event, name)
         if settings.bannerAlpha == nil then settings.bannerAlpha = 90 end
         if settings.globalScale == nil then settings.globalScale = 100 end
         if not settings.preset then settings.preset = "default" end
+        if settings.barStyle ~= "forged" and settings.barStyle ~= "blade" then settings.barStyle = "forged" end
         if settings.combatFadePanels == nil then settings.combatFadePanels = false end
         if settings.lowHpAlert == nil then settings.lowHpAlert = true end
         for _, key in ipairs({ "runBar", "lairs", "stats", "meter", "banner", "loot", "statsOnTop", "party", "revive" }) do
@@ -726,7 +751,7 @@ watcher:SetScript("OnEvent", function(_, event, name)
 
         AW.SetChatSize(tonumber(settings.chatWidth) or 370, tonumber(settings.chatHeight) or 180)
         if AW.SetMeterSize then
-            AW.SetMeterSize(tonumber(settings.meterWidth) or 288, tonumber(settings.meterHeight) or 176)
+            AW.SetMeterSize(tonumber(settings.meterWidth) or 283, tonumber(settings.meterHeight) or 193)
         end
 
         local layout = {}
@@ -736,13 +761,14 @@ watcher:SetScript("OnEvent", function(_, event, name)
             ApplySize(module, Size(module, settings.sizes[key]))
         end
         SelectTheme(AW.themes[settings.theme] and settings.theme or AW.themeAliases[settings.theme] or "brass")
+        SelectBarStyle(settings.barStyle)
         for _, frame in ipairs(groups) do Position(frame) end
 
         AW.settingsPanel = AW.CreateSettings({
             L = L, Text = Text, Texture = Texture, NineSlice = NineSlice,
             modules = layout, initial = modules.skills,
             settings = settings, themes = AW.themes, themeOrder = AW.themeOrder,
-            Theme = SelectTheme,
+            Theme = SelectTheme, BarStyle = SelectBarStyle,
             ThemeTexture = function(id, artName) return AW.MEDIA .. AW.themes[id].path .. artName .. ".blp" end,
             ApplyPanelAlpha = panels.applyAlpha,
             ApplyBannerAlpha = alerts.applyTheme,
@@ -764,7 +790,7 @@ watcher:SetScript("OnEvent", function(_, event, name)
             ResetAll = ResetAllLayout,
             GetChatSize = function() return settings.chatWidth, settings.chatHeight end,
             SetChatSize = AW.SetChatSize,
-            GetMeterSize = function() return settings.meterWidth or 288, settings.meterHeight or 176 end,
+            GetMeterSize = function() return settings.meterWidth or 283, settings.meterHeight or 193 end,
             SetMeterSize = AW.SetMeterSize,
             Position = AW.SetCoordinates, Limits = AW.PositionLimits,
             Reset = ResetFrame, Coordinates = AW.Coordinates,

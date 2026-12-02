@@ -76,7 +76,7 @@ function AW.CreateGuides(skills)
     local caches = BuildGuide("cache", L("Cache", "宝箱"), "Interface\\Icons\\INV_Box_02", -1)
     local encounters = BuildGuide("boss", L("Boss", "首领"), "Interface\\Icons\\Ability_Creature_Cursed_02", 1)
 
-    local shortcuts = Group("shortcuts", L("Shortcuts", "快捷菜单"), 188, 34, "BOTTOMLEFT", 18, 20)
+    local shortcuts = Group("shortcuts", L("Shortcuts", "快捷菜单"), 224, 34, "BOTTOMLEFT", 18, 20)
     Texture(shortcuts, "slate-dock", "BACKGROUND", 1, 1):SetAllPoints()
     local shortcutButtons = {
         { native = "AZSCharacterButton", art = "hero" },
@@ -86,7 +86,7 @@ function AW.CreateGuides(skills)
     for i, entry in ipairs(shortcutButtons) do
         local tile = CreateFrame("Frame", nil, shortcuts)
         tile:SetSize(34, 34)
-        tile:SetPoint("CENTER", shortcuts, "CENTER", (i - 3) * 36, 0)
+        tile:SetPoint("CENTER", shortcuts, "CENTER", (i - 3.5) * 36, 0)
         local glyph = Picture(tile, MEDIA .. "shared\\shortcut-" .. entry.art .. ".blp", "ARTWORK", 22, 22)
         glyph:SetPoint("CENTER")
         Tint(glyph, "SetVertexColor", "gold")
@@ -101,7 +101,7 @@ function AW.CreateGuides(skills)
     local launcher = CreateFrame("Button", nil, shortcuts)
     launcher:SetSize(34, 34)
     launcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    Docked("launcher", L("Settings icon", "插件设置徽记"), launcher, shortcuts, 75, 130, 72, 0, "BOTTOMRIGHT", "TOPRIGHT", 5)
+    Docked("launcher", L("Settings icon", "插件设置徽记"), launcher, shortcuts, 75, 130, 90, 0, "BOTTOMRIGHT", "TOPRIGHT", 5)
     launcher.mark = Texture(launcher, "rift-mark", "ARTWORK", 26, 26, true)
     launcher.mark:SetAlpha(.86)
     do
@@ -160,6 +160,118 @@ function AW.CreateGuides(skills)
     end)
     afk:SetScript("OnEnter", function(self) self:ShowTip(); self:Refresh() end)
     afk:SetScript("OnLeave", function(self) GameTooltip:Hide(); self:Refresh() end)
+
+    local openRun = CreateFrame("Button", nil, shortcuts)
+    openRun:SetSize(34, 34)
+    openRun:SetPoint("RIGHT", afk, "LEFT", -2, 0)
+    openRun:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    local hasEyeArt = IsAddOnLoaded and IsAddOnLoaded("AzerothSurvivorsUI")
+    openRun.hasEyeArt = hasEyeArt
+    openRun.glyph = openRun:CreateTexture(nil, "ARTWORK")
+    openRun.glyph:SetSize(22, 22)
+    openRun.glyph:SetPoint("CENTER")
+    if hasEyeArt then
+        openRun.glyph:SetTexture("Interface\\AddOns\\AzerothSurvivorsUI\\Assets\\group-finder-eye-blue")
+    else
+        openRun.glyph:SetTexture("Interface\\LFGFrame\\LFG-Eye")
+        openRun.glyph:SetTexCoord(0, 0.125, 0, 0.25)
+    end
+    openRun.warn = Text(openRun, "NumberFontNormalSmall")
+    openRun.warn:SetPoint("BOTTOMRIGHT", -2, 1)
+    openRun.warn:SetTextColor(1, .65, .28)
+    openRun.warn:Hide()
+
+    function openRun:ShowTip()
+        local isGuest = self.isGuest
+        local isOpen = self.isOpen
+        local isAway = self.isAway
+        self.lastTipOpen, self.lastTipAway, self.lastTipGuest = isOpen, isAway, isGuest
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(L("Player search (Open run)", "玩家对局搜寻"), unpack(AW.currentTheme.gold))
+        if isGuest then
+            GameTooltip:AddLine(L("Status: Guest (controlled by host)", "当前状态：客机（由房主控制是否公开）"), .70, .76, .82, true)
+        elseif isOpen then
+            GameTooltip:AddLine(L("Status: Open (Looking for players...)", "当前状态：已开启（寻找玩家中…）"), .45, .82, 1, true)
+            if isAway then
+                GameTooltip:AddLine(string.format(L("Away warning: closing in %d s", "暂离提醒：无操作 %d 秒后自动关闭"), self.awayLeft or 0), 1, .55, .28, true)
+            end
+        else
+            GameTooltip:AddLine(L("Status: Closed (Private run)", "当前状态：已关闭（私人对局）"), .78, .84, .89, true)
+        end
+        local pubDefault = GetCVar and GetCVar("azsOpenPublic") == "1"
+        GameTooltip:AddDoubleLine(L("Default public lobby", "下局默认公开"),
+            pubDefault and L("On", "开启") or L("Off", "关闭"),
+            .85, .89, .93, pubDefault and .48 or .78, pubDefault and .96 or .84, pubDefault and .68 or .89)
+        if not isGuest then
+            GameTooltip:AddLine(L("Left-click: toggle this run    Right-click: toggle default", "左键：开关本局搜寻    右键：切换下局默认公开"), 1, 1, 1, true)
+        else
+            GameTooltip:AddLine(L("Right-click: toggle default for your next run", "右键：切换你下局的默认公开设置"), 1, 1, 1, true)
+        end
+        GameTooltip:Show()
+    end
+
+    function openRun:Refresh()
+        local coop = AZS_COOP_STATE
+        local isGuest = coop ~= nil and coop.side == "guest"
+        local isOpen = (not isGuest) and coop ~= nil and coop.open == true
+        local idle = AZS_IdleTime and AZS_IdleTime() or 0
+        local isAway = isOpen and idle >= 90
+        self.isGuest, self.isOpen, self.isAway = isGuest, isOpen, isAway
+        self.awayLeft = isAway and math.max(0, math.floor(120 - idle)) or 0
+
+        if self.glyph.SetDesaturated then
+            self.glyph:SetDesaturated(not isOpen)
+        end
+        if isAway then
+            self.glyph:SetVertexColor(1, .62, .25)
+            self.glyph:SetAlpha(1)
+            self.warn:SetText(tostring(self.awayLeft))
+            self.warn:Show()
+        elseif isOpen then
+            if self.hasEyeArt then
+                self.glyph:SetVertexColor(1, 1, 1)
+            else
+                self.glyph:SetVertexColor(.45, .82, 1)
+            end
+            self.warn:Hide()
+        elseif isGuest then
+            self.glyph:SetVertexColor(.62, .68, .74)
+            self.glyph:SetAlpha(self:IsMouseOver() and .72 or .42)
+            self.warn:Hide()
+        else
+            self.glyph:SetVertexColor(.76, .82, .88)
+            self.glyph:SetAlpha(self:IsMouseOver() and 1 or .72)
+            self.warn:Hide()
+        end
+
+        if self:IsMouseOver() and (self.lastTipOpen ~= isOpen or self.lastTipAway ~= isAway or self.lastTipGuest ~= isGuest) then
+            self:ShowTip()
+        end
+    end
+
+    openRun:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then
+            if GetCVar and SetCVar then
+                local nextVal = GetCVar("azsOpenPublic") == "1" and "0" or "1"
+                SetCVar("azsOpenPublic", nextVal)
+                if PlaySound then
+                    PlaySound(nextVal == "1" and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff")
+                end
+            end
+            self:Refresh()
+            if self:IsMouseOver() then self:ShowTip() end
+        elseif AZS_OpenRun and not self.isGuest then
+            local nextOpen = not (AZS_COOP_STATE and AZS_COOP_STATE.open)
+            if PlaySound then
+                PlaySound(nextOpen and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff")
+            end
+            AZS_OpenRun(nextOpen)
+            self:Refresh()
+            if self:IsMouseOver() then self:ShowTip() end
+        end
+    end)
+    openRun:SetScript("OnEnter", function(self) self:Refresh(); self:ShowTip() end)
+    openRun:SetScript("OnLeave", function(self) GameTooltip:Hide(); self:Refresh() end)
 
     local themeMenu = CreateFrame("Frame", "RiftDeckUIThemeMenu", AW.root)
     themeMenu:SetFrameStrata("DIALOG")
@@ -334,6 +446,7 @@ function AW.CreateGuides(skills)
     local function Update()
         DockShortcuts()
         afk:Refresh()
+        openRun:Refresh()
         local settings = AW.settings
         local position = (settings.cacheGuide or settings.bossGuide) and AZS_GetPlayerPosition()
         local bestCache, bestBoss
@@ -373,6 +486,9 @@ function AW.CreateGuides(skills)
     local function Animate(delta)
         SmoothAngle(caches, delta)
         SmoothAngle(encounters, delta)
+        if openRun.isOpen and not openRun.isAway then
+            openRun.glyph:SetAlpha(.58 + .42 * math.abs(math.sin(GetTime() * 2.4)))
+        end
     end
 
     return {
@@ -380,6 +496,7 @@ function AW.CreateGuides(skills)
         encounters = encounters,
         shortcuts = shortcuts,
         afk = afk,
+        openRun = openRun,
         launcher = launcher,
         themeMenu = themeMenu,
         ToggleThemeMenu = ToggleThemeMenu,

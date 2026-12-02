@@ -1,6 +1,6 @@
 local _, AW = ...
 local MEDIA, L = AW.MEDIA, AW.L
-local Tint, Texture, Picture, Rotate, Text = AW.Tint, AW.Texture, AW.Picture, AW.Rotate, AW.Text
+local Tint, Texture, SetArt, Picture, Rotate, Text = AW.Tint, AW.Texture, AW.SetArt, AW.Picture, AW.Rotate, AW.Text
 local Group, StatusBar, Compact, SmoothBar = AW.Group, AW.StatusBar, AW.Compact, AW.SmoothBar
 
 local RANK_GEM_COLORS = {
@@ -10,55 +10,278 @@ local RANK_GEM_COLORS = {
     rare = { .55, .86, 1 },
 }
 
+-- Single-source-of-truth geometry matching build_hud_vector_blp.ps1 (2x SVG -> BLP2)
+local UNIT_SPECS = {
+    forged = {
+        w = 272, h = 122,
+        portSize = 72, portX = 54, portY = -64,
+        rankArt = "forged-crown", rankW = 60, rankH = 34, rankX = -54, rankY = -19,
+        hpW = 167, hpH = 24, hpX = 91, hpY = -60,
+        resW = 137, resH = 12, resX = 88, resY = -90,
+        fillTex = MEDIA .. "shared\\fill-forged.blp",
+        pipTex  = MEDIA .. "shared\\fill-pip-gold.blp",
+        player  = { .16, .48, .96 },
+        target  = { .86, .16, .24 },
+        rageCol = { .94, .28, .22 },
+        tipAlpha = .35, tipGlowAlpha = .32, tipGlowW = 10,
+    },
+    blade = {
+        w = 288, h = 114,
+        portSize = 66, portX = 64, portY = -57,
+        rankArt = "blade-gem", rankW = 28, rankH = 28, rankX = -64, rankY = -15,
+        hpW = 161, hpH = 22, hpX = 97, hpY = -54,
+        resW = 140, resH = 7, resX = 96, resY = -85,
+        fillTex = MEDIA .. "shared\\fill-blade.blp",
+        pipTex  = MEDIA .. "shared\\fill-blade.blp",
+        player  = { .18, .54, .98 },
+        target  = { .92, .20, .18 },
+        rageCol = { 1, .70, .18 },
+        tipAlpha = .95, tipGlowAlpha = .88, tipGlowW = 16,
+    },
+}
+
+local function ApplyTipEdge(frame, share)
+    local styleKey = (frame.barStyle == "blade") and "blade" or "forged"
+    local showTip = share and share > .015 and share < .992
+    if frame.lastTipShown ~= showTip then
+        frame.lastTipShown = showTip
+        frame.tip:SetShown(showTip)
+        frame.tipGlow:SetShown(showTip)
+    end
+    if not showTip then return end
+    local w = frame.health:GetWidth() or 166
+    local h = frame.health:GetHeight() or 22
+    local xPos = w * share
+    if frame.lastTipX ~= xPos or frame.lastTipStyle ~= styleKey then
+        frame.lastTipX = xPos
+        frame.lastTipStyle = styleKey
+        local spec = UNIT_SPECS[styleKey]
+        local fillCol = frame.isPlayer and spec.player or spec.target
+        frame.tip:SetSize(2, h)
+        frame.tip:ClearAllPoints()
+        frame.tip:SetPoint("RIGHT", frame.health, "LEFT", xPos, 0)
+        frame.tip:SetVertexColor((1 + fillCol[1]) * .5, (1 + fillCol[2]) * .5, (1 + fillCol[3]) * .5, spec.tipAlpha)
+        frame.tipGlow:SetSize(spec.tipGlowW, h + 4)
+        frame.tipGlow:ClearAllPoints()
+        frame.tipGlow:SetPoint("CENTER", frame.health, "LEFT", xPos, 0)
+        frame.tipGlow:SetVertexColor(fillCol[1], fillCol[2], fillCol[3], spec.tipGlowAlpha)
+    end
+end
+
+local function StyleUnitLayout(frame, style, hasRes)
+    local isPlayer = frame.isPlayer
+    local side = frame.side
+    local isBlade = (style == "blade")
+    local styleKey = isBlade and "blade" or "forged"
+    local spec = UNIT_SPECS[styleKey]
+    frame.barStyle = styleKey
+
+    local housing = frame.housing
+    local health = frame.health
+    local wellBg = frame.wellBg
+    local portraitSeat = frame.portraitSeat
+
+    health:SetStatusBarTexture(spec.fillTex)
+    frame.trail:SetStatusBarTexture(spec.fillTex)
+    local col = isPlayer and spec.player or spec.target
+    health:SetStatusBarColor(col[1], col[2], col[3])
+
+    frame:SetSize(spec.w, spec.h)
+    portraitSeat:SetSize(spec.portSize, spec.portSize)
+    portraitSeat:ClearAllPoints()
+    portraitSeat:SetPoint("CENTER", frame, isPlayer and "TOPLEFT" or "TOPRIGHT", isPlayer and spec.portX or -spec.portX, spec.portY)
+    frame.portrait:SetSize(spec.portSize, spec.portSize)
+
+    if frame.rankGem then
+        SetArt(frame.rankGem, spec.rankArt)
+        frame.rankGem:SetSize(spec.rankW, spec.rankH)
+        frame.rankGem:ClearAllPoints()
+        frame.rankGem:SetPoint("CENTER", frame, "TOPRIGHT", spec.rankX, spec.rankY)
+    end
+
+    local showTray = isPlayer and (hasRes == true)
+    local artName
+    if isBlade then
+        artName = isPlayer and (showTray and "blade-player-res" or "blade-player-bare") or "blade-target"
+    else
+        artName = isPlayer and (showTray and "forged-player-res" or "forged-player") or "forged-target"
+    end
+    SetArt(housing, artName)
+    housing:SetTexCoord(0, 1, 0, 1)
+
+    local hpX = isPlayer and spec.hpX or -spec.hpX
+    wellBg:SetSize(spec.hpW, spec.hpH)
+    wellBg:ClearAllPoints()
+    wellBg:SetPoint("TOP" .. side, frame, "TOP" .. side, hpX, spec.hpY)
+    health:SetSize(spec.hpW, spec.hpH)
+    health:ClearAllPoints()
+    health:SetPoint("TOP" .. side, frame, "TOP" .. side, hpX, spec.hpY)
+    frame.shield:SetHeight(spec.hpH - 4)
+
+    if frame.resWellBg then
+        if showTray then
+            frame.resWellBg:SetSize(spec.resW, spec.resH)
+            frame.resWellBg:ClearAllPoints()
+            frame.resWellBg:SetPoint("TOPLEFT", frame, "TOPLEFT", spec.resX, spec.resY)
+            frame.resWellBg:Show()
+        else
+            frame.resWellBg:Hide()
+        end
+    end
+
+    frame.name:ClearAllPoints()
+    frame.level:ClearAllPoints()
+    frame.value:ClearAllPoints()
+    frame.percent:ClearAllPoints()
+    frame.shieldText:ClearAllPoints()
+
+    if isBlade then
+        if isPlayer then
+            frame.name:SetPoint("TOPLEFT", frame, "TOPLEFT", 106, -31)
+            frame.name:SetWidth(116)
+            frame.name:SetJustifyH("LEFT")
+
+            frame.level:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -24, -32)
+            frame.level:SetJustifyH("RIGHT")
+
+            frame.value:SetPoint("LEFT", health, "LEFT", 8, 0)
+            frame.value:SetWidth(118)
+            frame.value:SetJustifyH("LEFT")
+
+            frame.percent:SetPoint("RIGHT", health, "RIGHT", -12, 0)
+            frame.percent:SetJustifyH("RIGHT")
+
+            frame.shieldText:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -24, -24)
+            frame.shieldText:SetJustifyH("RIGHT")
+        else
+            frame.level:SetPoint("TOPLEFT", frame, "TOPLEFT", 28, -32)
+            frame.level:SetJustifyH("LEFT")
+
+            frame.name:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -106, -31)
+            frame.name:SetWidth(116)
+            frame.name:SetJustifyH("RIGHT")
+
+            frame.value:SetPoint("LEFT", health, "LEFT", 14, 0)
+            frame.value:SetWidth(108)
+            frame.value:SetJustifyH("LEFT")
+
+            frame.percent:SetPoint("RIGHT", health, "RIGHT", -10, 0)
+            frame.percent:SetJustifyH("RIGHT")
+
+            frame.shieldText:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 28, -24)
+            frame.shieldText:SetJustifyH("LEFT")
+        end
+    else
+        if isPlayer then
+            frame.name:SetPoint("TOPLEFT", frame, "TOPLEFT", 100, -36)
+            frame.name:SetWidth(114)
+            frame.name:SetJustifyH("LEFT")
+
+            frame.level:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -37)
+            frame.level:SetJustifyH("RIGHT")
+
+            frame.value:SetPoint("LEFT", health, "LEFT", 8, 0)
+            frame.value:SetWidth(124)
+            frame.value:SetJustifyH("LEFT")
+
+            frame.percent:SetPoint("RIGHT", health, "RIGHT", -7, 0)
+            frame.percent:SetJustifyH("RIGHT")
+
+            frame.shieldText:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -16, -28)
+            frame.shieldText:SetJustifyH("RIGHT")
+        else
+            frame.name:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -36)
+            frame.name:SetWidth(116)
+            frame.name:SetJustifyH("LEFT")
+
+            frame.level:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -100, -37)
+            frame.level:SetJustifyH("RIGHT")
+
+            frame.value:SetPoint("LEFT", health, "LEFT", 7, 0)
+            frame.value:SetWidth(120)
+            frame.value:SetJustifyH("LEFT")
+
+            frame.percent:SetPoint("RIGHT", health, "RIGHT", -10, 0)
+            frame.percent:SetJustifyH("RIGHT")
+
+            frame.shieldText:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 16, -28)
+            frame.shieldText:SetJustifyH("LEFT")
+        end
+    end
+
+    frame.lastTipX = nil
+    ApplyTipEdge(frame, frame.health.shownValue or frame.health.targetValue)
+end
+
 local function BuildUnitFrame(key, point, x)
     local isPlayer = key == "player"
     local side = isPlayer and "LEFT" or "RIGHT"
     local opposite = isPlayer and "RIGHT" or "LEFT"
     local direction = isPlayer and 1 or -1
     local frame = Group(key, isPlayer and L("Player", "角色") or L("Target", "目标"),
-                        238, 58, point, x, -58)
+                        272, 122, point, x, -58)
+    frame.isPlayer, frame.side, frame.opposite, frame.direction = isPlayer, side, opposite, direction
 
-    local housing = Texture(frame, "slate-unit-housing", "BACKGROUND", 238, 58)
-    housing:SetAllPoints(frame)
-    if not isPlayer then housing:SetTexCoord(1, 0, 0, 1) end
+    local baseLevel = frame:GetFrameLevel()
 
-    local portraitSeat = CreateFrame("Frame", nil, frame)
-    portraitSeat:SetSize(54, 54)
-    portraitSeat:SetPoint(side, frame, side, direction * 2, 0)
-    portraitSeat:SetFrameLevel(frame:GetFrameLevel() + 2)
-    Texture(portraitSeat, "slate-portrait", "OVERLAY", 54, 54)
-    frame.portrait = portraitSeat:CreateTexture(nil, "ARTWORK")
-    frame.portrait:SetSize(46, 46)
-    frame.portrait:SetPoint("CENTER")
-
-    if not isPlayer then
-        frame.rankGem = portraitSeat:CreateTexture(nil, "OVERLAY", nil, 2)
-        frame.rankGem:SetSize(7, 7)
-        frame.rankGem:SetPoint("TOP", portraitSeat, "TOP", 0, -2)
-        frame.rankGem:SetTexture(MEDIA .. "shared\\boss-seal.blp")
-        frame.rankGem:Hide()
+    -- Layer 0: Deep recessed well backing strictly behind portrait + live bars
+    frame.wellBg = Picture(frame, MEDIA .. "shared\\bar-well-bg.blp", "BACKGROUND", 170, 24)
+    if isPlayer then
+        frame.resWellBg = Picture(frame, MEDIA .. "shared\\bar-well-bg.blp", "BACKGROUND", 128, 12)
+        frame.resWellBg:Hide()
     end
 
-    frame.name = Text(frame, "GameFontHighlight", "cream", true)
-    frame.name:SetPoint("TOP" .. side, direction * 61, -11)
-    frame.name:SetWidth(104)
-    frame.name:SetWordWrap(false)
-    frame.name:SetJustifyH(side)
-    frame.level = Text(frame, "GameFontHighlightSmall", "gold", true)
-    frame.level:SetPoint("TOP" .. opposite, -direction * 11, -12)
+    -- Layer 4: Portrait sits ABOVE live health StatusBar (level +3) and strictly BEHIND circular bezel overlay (+5)
+    local portraitSeat = CreateFrame("Frame", nil, frame)
+    portraitSeat:SetSize(72, 72)
+    portraitSeat:SetFrameLevel(baseLevel + 4)
+    frame.portraitSeat = portraitSeat
+    frame.portrait = portraitSeat:CreateTexture(nil, "ARTWORK")
+    frame.portrait:SetSize(72, 72)
+    frame.portrait:SetPoint("CENTER")
 
-    frame.health = StatusBar(frame, 158, 14, isPlayer and "blue" or "ember", false, true)
-    frame.health:SetPoint(side, frame, side, direction * 61, -9)
-    frame.shield = Picture(frame.health, MEDIA .. "shared\\shield-stripes.blp", "ARTWORK", 1, 12)
-    frame.shield:SetPoint("LEFT", frame.health, "LEFT", 1, 0)
+    -- Layer 2 & 3: Smooth trail & glossy beveled live health StatusBar (NO opaque box chrome!)
+    local trail = CreateFrame("StatusBar", nil, frame)
+    trail:SetFrameLevel(baseLevel + 2)
+    trail:SetStatusBarTexture(MEDIA .. "shared\\fill-forged.blp")
+    trail:SetStatusBarColor(1, .86, .74, .44)
+    trail:SetMinMaxValues(0, 1)
+    trail:SetValue(1)
+
+    local health = CreateFrame("StatusBar", nil, frame)
+    health:SetSize(164, 22)
+    health:SetFrameLevel(baseLevel + 3)
+    health:SetStatusBarTexture(MEDIA .. "shared\\fill-forged.blp")
+    health:SetMinMaxValues(0, 1)
+    health:SetValue(1)
+    health.trail = trail
+    health.shownValue, health.targetValue, health.trailValue = 1, 1, 1
+    trail:SetAllPoints(health)
+    frame.trail = trail
+    frame.health = health
+
+    frame.shield = Picture(health, MEDIA .. "shared\\shield-stripes.blp", "ARTWORK", 1, 14)
+    frame.shield:SetPoint("LEFT", health, "LEFT", 1, 0)
     frame.shield:Hide()
+
+    frame.tip = health:CreateTexture(nil, "ARTWORK", nil, 2)
+    frame.tip:SetSize(2, 22)
+    frame.tip:SetTexture("Interface\\Buttons\\WHITE8X8")
+    frame.tip:Hide()
+
+    frame.tipGlow = health:CreateTexture(nil, "OVERLAY")
+    frame.tipGlow:SetTexture(MEDIA .. "shared\\bar-tip-glow.blp")
+    frame.tipGlow:SetBlendMode("ADD")
+    frame.tipGlow:SetSize(14, 26)
+    frame.tipGlow:Hide()
+
     if isPlayer then
-        frame.bell = Picture(frame.health, MEDIA .. "shared\\slate-health.blp", "ARTWORK", 1, 4)
-        frame.bell:SetPoint("BOTTOMLEFT", frame.health, "BOTTOMLEFT", 1, 1)
+        frame.bell = Picture(health, MEDIA .. "shared\\fill-forged.blp", "ARTWORK", 1, 4)
+        frame.bell:SetPoint("BOTTOMLEFT", health, "BOTTOMLEFT", 1, 1)
         frame.bell:SetVertexColor(1, .80, .32, .95)
         frame.bell:Hide()
 
-        frame.lowGlow = frame.health:CreateTexture(nil, "OVERLAY")
+        frame.lowGlow = health:CreateTexture(nil, "OVERLAY")
         frame.lowGlow:SetPoint("TOPLEFT", -2, 2)
         frame.lowGlow:SetPoint("BOTTOMRIGHT", 2, -2)
         frame.lowGlow:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -66,33 +289,50 @@ local function BuildUnitFrame(key, point, x)
         frame.lowGlow:SetVertexColor(1, .16, .18, 0)
     end
 
-    local textLayer = CreateFrame("Frame", nil, frame.health)
-    textLayer:SetAllPoints()
-    textLayer:SetFrameLevel(frame.health:GetFrameLevel() + 2)
-    frame.value = Text(textLayer, "GameFontHighlightSmall", "cream", true)
-    frame.value:SetPoint("LEFT", 5, 0)
-    frame.value:SetJustifyH("LEFT")
-    frame.percent = Text(textLayer, "GameFontHighlightSmall", "gold", true)
-    frame.percent:SetPoint("RIGHT", -5, 0)
-    frame.percent:SetJustifyH("RIGHT")
-    frame.shieldText = Text(frame, "GameFontHighlightSmall", "cream", true)
-    if isPlayer then
-        frame.shieldText:SetPoint("RIGHT", frame.level, "LEFT", -6, 0)
-        frame.shieldText:SetJustifyH("RIGHT")
-    else
-        frame.shieldText:SetPoint("LEFT", frame.level, "RIGHT", 6, 0)
-        frame.shieldText:SetJustifyH("LEFT")
+    -- Layer 5: Unified sculpted frame overlay mask ABOVE StatusBar & Portrait!
+    local overlay = CreateFrame("Frame", nil, frame)
+    overlay:SetAllPoints(frame)
+    overlay:SetFrameLevel(baseLevel + 5)
+    frame.overlay = overlay
+
+    local housing = Texture(overlay, isPlayer and "forged-player" or "forged-target", "ARTWORK", 272, 122)
+    housing:ClearAllPoints()
+    housing:SetAllPoints(overlay)
+    frame.housing = housing
+
+    if not isPlayer then
+        frame.rankGem = Texture(overlay, "forged-crown", "OVERLAY", 52, 28)
+        frame.rankGem:Hide()
     end
-    for _, lbl in ipairs({ frame.value, frame.percent, frame.shieldText }) do
+
+    -- Layer 7: Permanent top typography frame (NEVER call :SetParent on FontStrings!)
+    local textOverlay = CreateFrame("Frame", nil, frame)
+    textOverlay:SetAllPoints(frame)
+    textOverlay:SetFrameLevel(baseLevel + 7)
+    frame.textOverlay = textOverlay
+
+    frame.name = Text(textOverlay, "GameFontHighlight", "cream", true)
+    frame.name:SetWordWrap(false)
+    frame.level = Text(textOverlay, "GameFontHighlightSmall", "gold", true)
+    frame.value = Text(textOverlay, "GameFontHighlightSmall", "cream", true)
+    frame.percent = Text(textOverlay, "GameFontHighlightSmall", "gold", true)
+    frame.shieldText = Text(textOverlay, "GameFontHighlightSmall", "cream", true)
+    for _, lbl in ipairs({ frame.name, frame.level, frame.value, frame.percent, frame.shieldText }) do
         local f, s = lbl:GetFont()
-        lbl:SetFont(f, math.max(9, s - 1), "OUTLINE")
+        if f and s then
+            local targetSize = lbl == frame.name and math.min(17, math.floor(s * 1.22 + .5)) or math.min(14, math.floor(s * 1.22 + .5))
+            lbl:SetFont(f, targetSize, "OUTLINE")
+        end
     end
 
     local button = CreateFrame("Button", nil, frame)
     button:SetAllPoints()
+    button:SetFrameLevel(baseLevel + 9)
     button:SetScript("OnClick", function()
         if UnitExists(key) and AZS_InspectUnit then AZS_InspectUnit(key) end
     end)
+
+    StyleUnitLayout(frame, "forged", false)
     return frame
 end
 
@@ -124,11 +364,21 @@ end
 function AW.CreateUnitFrames()
     local player = BuildUnitFrame("player", "TOPLEFT", 23)
     do
-        local rage = StatusBar(player, 158, 10, "ember")
-        rage:SetPoint("TOPLEFT", player.health, "BOTTOMLEFT", 0, -5)
+        local resLevel = player:GetFrameLevel() + 3
+
+        local rage = CreateFrame("StatusBar", nil, player)
+        rage:SetSize(136, 11)
+        rage:SetFrameLevel(resLevel)
+        rage:SetStatusBarTexture(MEDIA .. "shared\\fill-forged.blp")
+        rage:SetStatusBarColor(.94, .28, .22)
         rage:SetMinMaxValues(0, 100)
-        rage.value = Text(rage, "GameFontHighlightSmall")
-        rage.value:SetPoint("CENTER")
+        rage.value = Text(player.textOverlay, "GameFontHighlightSmall", "cream", true)
+        rage.value:SetPoint("CENTER", rage, "CENTER", 0, 0)
+        do
+            local f, s = rage.value:GetFont()
+            if f then rage.value:SetFont(f, math.max(8, s - 2), "OUTLINE") end
+        end
+        rage.value:Hide()
         rage.glint = Picture(rage, "Interface\\Buttons\\WHITE8X8", "ARTWORK", 1, 1)
         rage.glint:SetAllPoints()
         rage.glint:SetBlendMode("ADD")
@@ -138,12 +388,17 @@ function AW.CreateUnitFrames()
         player.rage = rage
 
         local combo = CreateFrame("Frame", nil, player)
-        combo:SetSize(158, 7)
-        combo:SetPoint("TOPLEFT", player.health, "BOTTOMLEFT", 0, -5)
+        combo:SetSize(136, 11)
+        combo:SetFrameLevel(resLevel)
         combo.points = {}
         for i = 1, 5 do
-            local point = StatusBar(combo, 29, 7, "gold", true)
-            point:SetPoint("LEFT", combo, "LEFT", (i - 1) * 32.25, 0)
+            local point = CreateFrame("StatusBar", nil, combo)
+            point:SetSize(25, 11)
+            point:SetStatusBarTexture(MEDIA .. "shared\\fill-pip-gold.blp")
+            point:SetStatusBarColor(1, .82, .26)
+            point:SetMinMaxValues(0, 1)
+            point:SetValue(0)
+            point:SetPoint("LEFT", combo, "LEFT", (i - 1) * 28, 0)
             combo.points[i] = point
         end
         combo:Hide()
@@ -151,13 +406,17 @@ function AW.CreateUnitFrames()
 
         -- Monk Storm Chi (风暴真气 · 4格，按需自动显隐)
         local chi = CreateFrame("Frame", nil, player)
-        chi:SetSize(158, 7)
-        chi:SetPoint("TOPLEFT", player.health, "BOTTOMLEFT", 0, -5)
+        chi:SetSize(136, 11)
+        chi:SetFrameLevel(resLevel)
         chi.points = {}
         for i = 1, 4 do
-            local point = StatusBar(chi, 36.5, 7, "blue", false)
-            point:SetStatusBarColor(.22, .92, .74)
-            point:SetPoint("LEFT", chi, "LEFT", (i - 1) * 40.5, 0)
+            local point = CreateFrame("StatusBar", nil, chi)
+            point:SetSize(31, 11)
+            point:SetStatusBarTexture(MEDIA .. "shared\\fill-pip-gold.blp")
+            point:SetStatusBarColor(.26, .95, .78)
+            point:SetMinMaxValues(0, 1)
+            point:SetValue(0)
+            point:SetPoint("LEFT", chi, "LEFT", (i - 1) * 35, 0)
             chi.points[i] = point
         end
         chi:Hide()
@@ -184,8 +443,11 @@ function AW.CreateUnitFrames()
                 frame.health.targetValue, frame.health.shownValue, frame.health.trailValue = .68, .68, .68
                 frame.health:SetValue(.68)
                 frame.health.trail:SetValue(.68)
-                frame.value:SetText("14.8k / 21.8k")
+                frame.value:SetText(frame.isPlayer and "14.8k |cffaee5ff(+3.2k)|r" or "14.8k")
                 frame.percent:SetText("68%")
+                ApplyTipEdge(frame, .68)
+            else
+                ApplyTipEdge(frame, nil)
             end
             frame:SetShown(editing)
             return
@@ -199,9 +461,12 @@ function AW.CreateUnitFrames()
         end
         if frame.rankGem then
             local rank = UnitClassification(unit)
-            local c = rank and RANK_GEM_COLORS[rank]
-            if c then
-                frame.rankGem:SetVertexColor(c[1], c[2], c[3])
+            if rank and RANK_GEM_COLORS[rank] then
+                if rank == "rare" then
+                    frame.rankGem:SetVertexColor(.68, .88, 1)
+                else
+                    frame.rankGem:SetVertexColor(1, 1, 1)
+                end
                 frame.rankGem:Show()
             else
                 frame.rankGem:Hide()
@@ -209,7 +474,7 @@ function AW.CreateUnitFrames()
         end
         frame.name:SetText(UnitName(unit))
         level = level or UnitLevel(unit) or 0
-        frame.level:SetText(level > 0 and level or (level < 0 and "??" or ""))
+        frame.level:SetText(level > 0 and ("Lv." .. level) or (level < 0 and "Lv.??" or ""))
         local current = hp or UnitHealth(unit) or 0
         local total = math.max(1, maximum or UnitHealthMax(unit) or 1)
         local share = math.max(0, math.min(1, current / total))
@@ -218,29 +483,33 @@ function AW.CreateUnitFrames()
             frame.health.trailValue = share
             frame.health:SetValue(share)
             frame.health.trail:SetValue(share)
+            ApplyTipEdge(frame, share)
         end
         frame.health.targetValue = share
-        frame.value:SetText(Compact(current) .. " / " .. Compact(total))
         frame.percent:SetText(string.format("%d%%", math.floor(share * 100 + .5)))
 
         shield = shield or 0
         frame.shield:SetShown(shield > 0)
-        local shieldLabel = ""
         if shield > 0 then
             local sShare = math.min(1, shield / total)
             frame.shield:SetWidth(math.max(1, (frame.health:GetWidth() - 2) * sShare))
             frame.shield:SetTexCoord(0, sShare, 0, 1)
-            shieldLabel = "|cffaee5ff+" .. Compact(shield) .. "|r"
         end
+        bell = bell or 0
         if frame.bell then
-            bell = bell or 0
             frame.bell:SetShown(bell > 0)
             if bell > 0 then
                 frame.bell:SetWidth(math.max(1, (frame.health:GetWidth() - 2) * math.min(1, bell / total)))
-                shieldLabel = (shieldLabel ~= "" and (shieldLabel .. " ") or "") .. "|cffffd47a+" .. Compact(bell) .. "|r"
             end
         end
-        frame.shieldText:SetText(shieldLabel)
+        local totalShield = shield + bell
+        if totalShield > 0 then
+            local sCol = shield > 0 and "|cffaee5ff" or "|cffffd47a"
+            frame.value:SetText(Compact(current) .. " " .. sCol .. "(+" .. Compact(totalShield) .. ")|r")
+        else
+            frame.value:SetText(Compact(current))
+        end
+        frame.shieldText:SetText("")
         frame:Show()
     end
 
@@ -251,6 +520,7 @@ function AW.CreateUnitFrames()
             and (not AZS_ZONE_UPDATED or (AZS_RUN_UPDATED and AZS_RUN_UPDATED >= AZS_ZONE_UPDATED)) then
             value = tonumber(run.pv)
         end
+        local isBlade = (player.barStyle == "blade")
         local rage, combo = player.rage, player.combo
         if value and run.proc == "bloodrage" then
             value = math.max(0, math.min(100, value))
@@ -268,6 +538,7 @@ function AW.CreateUnitFrames()
             rage.previous, rage.flashUntil = nil, nil
             rage:Hide()
         end
+        rage.value:SetShown(rage:IsShown() and not isBlade)
         if value and run.proc == "seal_fate" then
             for i, point in ipairs(combo.points) do point:SetValue(value >= i and 1 or 0) end
             combo:Show()
@@ -285,13 +556,49 @@ function AW.CreateUnitFrames()
             end
         end
         if chiVal then
-            local offset = (rage:IsShown() or combo:IsShown()) and -17 or -5
-            chi:ClearAllPoints()
-            chi:SetPoint("TOPLEFT", player.health, "BOTTOMLEFT", 0, offset)
             for i, point in ipairs(chi.points) do point:SetValue(chiVal >= i and 1 or 0) end
             chi:Show()
         else
             chi:Hide()
+        end
+
+        local hasRes = rage:IsShown() or combo:IsShown() or chi:IsShown()
+        local spec = UNIT_SPECS[isBlade and "blade" or "forged"]
+        local resX, resY, resW, resH = spec.resX, spec.resY, spec.resW, spec.resH
+        if player.lastHasRes ~= hasRes or player.lastResStyle ~= player.barStyle then
+            player.lastHasRes, player.lastResStyle = hasRes, player.barStyle
+            StyleUnitLayout(player, player.barStyle, hasRes)
+
+            rage:SetSize(resW, resH)
+            rage:ClearAllPoints()
+            rage:SetPoint("TOPLEFT", player, "TOPLEFT", resX, resY)
+            rage:SetStatusBarTexture(spec.fillTex)
+            rage:SetStatusBarColor(spec.rageCol[1], spec.rageCol[2], spec.rageCol[3])
+
+            local cPipW = math.floor((resW - 12) / 5)
+            combo:SetSize(resW, resH)
+            combo:ClearAllPoints()
+            combo:SetPoint("TOPLEFT", player, "TOPLEFT", resX, resY)
+            for idx, pt in ipairs(combo.points) do
+                pt:SetStatusBarTexture(spec.pipTex)
+                pt:SetSize(cPipW, resH)
+                pt:ClearAllPoints()
+                pt:SetPoint("LEFT", combo, "LEFT", (idx - 1) * (cPipW + 3), 0)
+            end
+
+            local chiPipW = math.floor((resW - 9) / 4)
+            chi:SetSize(resW, resH)
+            for idx, pt in ipairs(chi.points) do
+                pt:SetStatusBarTexture(spec.pipTex)
+                pt:SetSize(chiPipW, resH)
+                pt:ClearAllPoints()
+                pt:SetPoint("LEFT", chi, "LEFT", (idx - 1) * (chiPipW + 3), 0)
+            end
+        end
+        if chi:IsShown() then
+            local stackOffset = (rage:IsShown() or combo:IsShown()) and -13 or 0
+            chi:ClearAllPoints()
+            chi:SetPoint("TOPLEFT", player, "TOPLEFT", resX, resY + stackOffset)
         end
     end
 
@@ -307,6 +614,7 @@ function AW.CreateUnitFrames()
         local hpShare = player.health.targetValue or 1
         if player:IsShown() then
             SmoothBar(player.health, delta)
+            ApplyTipEdge(player, player.health.shownValue)
             if player.lowGlow then
                 local low = hpShare > 0 and hpShare <= .30 and not editing
                 if low then
@@ -316,7 +624,10 @@ function AW.CreateUnitFrames()
                 end
             end
         end
-        if target:IsShown() then SmoothBar(target.health, delta) end
+        if target:IsShown() then
+            SmoothBar(target.health, delta)
+            ApplyTipEdge(target, target.health.shownValue)
+        end
 
         -- Low-HP soft crimson screen edge vignette warning (< 25% HP while alive)
         local settings = AW.settings
@@ -347,6 +658,13 @@ function AW.CreateUnitFrames()
         ResetVisuals()
     end
 
+    local function ApplyBarStyle(style)
+        style = (style == "blade") and "blade" or "forged"
+        StyleUnitLayout(player, style, player.lastHasRes == true)
+        StyleUnitLayout(target, style, false)
+        player.lastResStyle = nil
+    end
+
     return {
         player = player,
         target = target,
@@ -354,6 +672,7 @@ function AW.CreateUnitFrames()
         animate = Animate,
         resetVisuals = ResetVisuals,
         resetOnLeave = ResetOnLeave,
+        applyBarStyle = ApplyBarStyle,
     }
 end
 
@@ -580,6 +899,195 @@ function AW.CreatePartyFrames()
     local slots, downedByName, downedFriendByName, downedAnchors, roster, rosterPool = {}, {}, {}, {}, {}, {}
     for i = 1, PARTY_MAX_SLOTS do slots[i] = BuildPartySlot(frame, i) end
 
+    local hostLink
+    if AZS_GroupPanelLink then
+        hooksecurefunc("AZS_GroupPanelLink", function(host) hostLink = host end)
+    end
+
+    -- Themed replacement for native AZSGroupPanel, anchored cleanly above the party frame column
+    local groupStatus = CreateFrame("Frame", nil, AW.root)
+    groupStatus:SetSize(PARTY_SLOT_W, 26)
+    groupStatus:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 6)
+    groupStatus:SetFrameLevel(frame:GetFrameLevel() + 2)
+    groupStatus:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    groupStatus:SetBackdropColor(.04, .06, .09, .95)
+    Tint(groupStatus, "SetBackdropBorderColor", "edge")
+    groupStatus:Hide()
+
+    local gsSheen = groupStatus:CreateTexture(nil, "BORDER")
+    gsSheen:SetPoint("TOPLEFT", 1, -1)
+    gsSheen:SetPoint("TOPRIGHT", -1, -1)
+    gsSheen:SetHeight(1)
+    gsSheen:SetTexture(1, 1, 1, .12)
+
+    local gsStrip = groupStatus:CreateTexture(nil, "ARTWORK")
+    gsStrip:SetPoint("TOPLEFT", 1, -2)
+    gsStrip:SetPoint("BOTTOMLEFT", 1, 2)
+    gsStrip:SetWidth(2)
+    gsStrip:SetTexture(.36, .84, 1, .92)
+
+    local gsOpenRow = CreateFrame("Frame", nil, groupStatus)
+    gsOpenRow:SetPoint("TOPLEFT", groupStatus, "TOPLEFT", 8, -4)
+    gsOpenRow:SetPoint("TOPRIGHT", groupStatus, "TOPRIGHT", -6, -4)
+    gsOpenRow:SetHeight(18)
+
+    local gsDot = Picture(gsOpenRow, MEDIA .. "shared\\boss-seal.blp", "OVERLAY", 12, 12)
+    gsDot:SetPoint("LEFT", gsOpenRow, "LEFT", 0, 0)
+    gsDot:SetVertexColor(.40, .86, 1, 1)
+
+    local gsOpenText = Text(gsOpenRow, "GameFontHighlightSmall", "cream", true)
+    gsOpenText:SetShadowOffset(0, 0)
+    do
+        local f = gsOpenText:GetFont()
+        if f then gsOpenText:SetFont(f, 11, "OUTLINE") end
+    end
+    gsOpenText:SetPoint("LEFT", gsDot, "RIGHT", 6, 0)
+    gsOpenText:SetPoint("RIGHT", gsOpenRow, "RIGHT", -20, 0)
+    gsOpenText:SetJustifyH("LEFT")
+    gsOpenText:SetWordWrap(false)
+    gsOpenText:SetTextColor(.56, .88, 1)
+
+    local gsClose = CreateFrame("Button", nil, gsOpenRow)
+    gsClose:SetSize(16, 16)
+    gsClose:SetPoint("RIGHT", gsOpenRow, "RIGHT", 0, 0)
+    gsClose:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    gsClose:SetBackdropColor(.10, .14, .20, .92)
+    Tint(gsClose, "SetBackdropBorderColor", "edge")
+    local gsCloseHl = gsClose:CreateTexture(nil, "HIGHLIGHT")
+    gsCloseHl:SetAllPoints()
+    gsCloseHl:SetTexture(1, 1, 1, .16)
+    local gsCloseTxt = Text(gsClose, "GameFontHighlightSmall", "cream", true)
+    gsCloseTxt:SetShadowOffset(0, 0)
+    do
+        local f = gsCloseTxt:GetFont()
+        if f then gsCloseTxt:SetFont(f, 10, "OUTLINE") end
+    end
+    gsCloseTxt:SetPoint("CENTER", 0, 0)
+    gsCloseTxt:SetText("x")
+    gsClose:SetScript("OnClick", function()
+        if PlaySound then PlaySound("igMainMenuOptionCheckBoxOff") end
+        if AZS_OpenRun then AZS_OpenRun(false) end
+    end)
+    gsClose:SetScript("OnEnter", function(self)
+        gsCloseTxt:SetTextColor(1, .86, .48)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:ClearLines()
+        GameTooltip:AddLine((AZS_L and AZS_L["Close the run for players"]) or L("Close the run for players", "关闭玩家加入"), unpack(AW.currentTheme.gold))
+        GameTooltip:Show()
+    end)
+    gsClose:SetScript("OnLeave", function()
+        gsCloseTxt:SetTextColor(unpack(AW.fixed.cream))
+        GameTooltip:Hide()
+    end)
+
+    local gsAwayText = Text(groupStatus, "GameFontHighlightSmall", "cream", true)
+    gsAwayText:SetShadowOffset(0, 0)
+    do
+        local f = gsAwayText:GetFont()
+        if f then gsAwayText:SetFont(f, 10, "OUTLINE") end
+    end
+    gsAwayText:SetPoint("TOPLEFT", gsOpenRow, "BOTTOMLEFT", 18, -1)
+    gsAwayText:SetPoint("RIGHT", groupStatus, "RIGHT", -8, 0)
+    gsAwayText:SetJustifyH("LEFT")
+    gsAwayText:SetWordWrap(false)
+    gsAwayText:SetTextColor(1, .56, .26)
+    gsAwayText:Hide()
+
+    local gsLinkRow = CreateFrame("Frame", nil, groupStatus)
+    gsLinkRow:SetHeight(16)
+    gsLinkRow:SetPoint("LEFT", groupStatus, "LEFT", 8, 0)
+    gsLinkRow:SetPoint("RIGHT", groupStatus, "RIGHT", -8, 0)
+    gsLinkRow:Hide()
+
+    local gsLinkName = Text(gsLinkRow, "GameFontHighlightSmall", "cream", true)
+    gsLinkName:SetShadowOffset(0, 0)
+    do
+        local f = gsLinkName:GetFont()
+        if f then gsLinkName:SetFont(f, 10, "OUTLINE") end
+    end
+    gsLinkName:SetPoint("LEFT", gsLinkRow, "LEFT", 0, 0)
+    gsLinkName:SetWidth(82)
+    gsLinkName:SetWordWrap(false)
+    gsLinkName:SetJustifyH("LEFT")
+
+    local gsLinkPath = Text(gsLinkRow, "GameFontHighlightSmall", "cream", true)
+    gsLinkPath:SetShadowOffset(0, 0)
+    do
+        local f = gsLinkPath:GetFont()
+        if f then gsLinkPath:SetFont(f, 10, "OUTLINE") end
+    end
+    gsLinkPath:SetPoint("RIGHT", gsLinkRow, "RIGHT", 0, 0)
+    gsLinkPath:SetJustifyH("RIGHT")
+
+    local function UpdateGroupStatus(editing, enabled)
+        if not enabled then
+            groupStatus:Hide()
+            return
+        end
+        local open = AZS_COOP_STATE and AZS_COOP_STATE.open == true
+        local link = hostLink
+        local showPreview = editing and not open and not link
+        if not open and not link and not showPreview then
+            groupStatus:Hide()
+            return
+        end
+        local scale = frame:GetScale() or 1
+        if math.abs((groupStatus:GetScale() or 1) - scale) > .001 then
+            groupStatus:SetScale(scale)
+        end
+        local idle = open and AZS_IdleTime and AZS_IdleTime() or 0
+        local away = open and idle >= 90
+        local showOpen = open or showPreview
+        gsOpenRow:SetShown(showOpen)
+        gsAwayText:SetShown(away)
+        gsLinkRow:SetShown(link ~= nil)
+
+        local y = 5
+        if showOpen then
+            gsOpenText:SetText((AZS_L and AZS_L["Looking..."]) or L("Looking...", "寻找中..."))
+            y = y + 18
+            if away then
+                gsAwayText:SetFormattedText(L("Away? Closing in %ds", "暂离？%d秒后关闭"), math.max(0, math.floor(120 - idle + .5)))
+                y = y + 13
+            end
+            if link then y = y + 3 end
+        end
+        if link then
+            local label = link.direct and ((AZS_L and AZS_L["Direct"]) or L("Direct", "直连")) or ((AZS_L and AZS_L["Relay"]) or L("Relay", "中继"))
+            gsLinkName:SetText(link.name or "")
+            gsLinkPath:SetText(link.ms and string.format("%s %d ms", label, link.ms) or label)
+            if link.direct then
+                gsLinkPath:SetTextColor(.38, .96, .52)
+            else
+                gsLinkPath:SetTextColor(.78, .84, .90)
+            end
+            gsLinkRow:ClearAllPoints()
+            gsLinkRow:SetPoint("TOPLEFT", groupStatus, "TOPLEFT", 8, -y)
+            gsLinkRow:SetPoint("TOPRIGHT", groupStatus, "TOPRIGHT", -8, -y)
+            y = y + 16
+        end
+        groupStatus:SetHeight(y + 4)
+        if away then
+            gsStrip:SetTexture(1, .56, .24, .95)
+            gsDot:SetVertexColor(1, .56, .24, 1)
+        elseif showOpen then
+            gsStrip:SetTexture(.36, .84, 1, .92)
+            gsDot:SetVertexColor(.40, .86, 1, 1)
+        else
+            local c = link and link.direct and { .36, .92, .52 } or AW.currentTheme.gold
+            gsStrip:SetTexture(c[1], c[2], c[3], .90)
+        end
+        groupStatus:Show()
+    end
+
     local function PaintMember(slot, unit, isLeader)
         local name = UnitName(unit) or unit
         local _, cls = UnitClass(unit)
@@ -776,6 +1284,7 @@ function AW.CreatePartyFrames()
 
     local function Update(editing)
         local enabled = not AW.settings or AW.settings.party ~= false
+        UpdateGroupStatus(editing, enabled)
         if not enabled then
             for i = 1, PARTY_MAX_SLOTS do
                 slots[i].guide:Hide()
@@ -895,6 +1404,14 @@ function AW.CreatePartyFrames()
     end
 
     local function Animate(delta, clock)
+        if groupStatus:IsShown() and gsOpenRow:IsShown() then
+            local idle = AZS_COOP_STATE and AZS_COOP_STATE.open and AZS_IdleTime and AZS_IdleTime() or 0
+            if idle >= 90 then
+                gsDot:SetAlpha(1)
+            else
+                gsDot:SetAlpha(.45 + .55 * math.abs(math.sin(clock * 2.2)))
+            end
+        end
         if not frame:IsShown() then return end
         for i = 1, PARTY_MAX_SLOTS do
             local slot = slots[i]

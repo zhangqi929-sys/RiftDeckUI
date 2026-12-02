@@ -253,8 +253,15 @@ local function ApplyThemeArt(id)
     return true
 end
 
+local function SetArt(region, name)
+    if not region then return end
+    art[region] = name
+    region:SetTexture(MEDIA .. AW.currentTheme.path .. name .. ".blp")
+end
+
 AW.Tint = Tint
 AW.Texture = Texture
+AW.SetArt = SetArt
 AW.NineSlice = NineSlice
 AW.Picture = Picture
 AW.Rotate = Rotate

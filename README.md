@@ -1,4 +1,4 @@
-# RiftDeck UI (v1.4.0)
+# RiftDeck UI (v1.4.1)
 
 RiftDeck UI is a combat HUD for **Azeroth Survivors Reborn** (WoW 3.3.5a client, `## Interface: 30300`). It supports English and Simplified Chinese (`enUS` / `zhCN`) automatically following the game's language setting.
 
@@ -32,6 +32,10 @@ Use `/riftdeck theme <id>` or open `/riftdeck` to switch between the four themes
 
 ## Highlights
 
+- **v1.4.1 Visual & Layout Polish**:
+  - **Clean vector HUD frames**: Rebuilt Forged & Blade boss/guardian/unit health bar frames with transparent vector BLP2 artwork, dynamic resource-bar auto-hiding, enlarged readable unit typography, and tight boss-to-guardian spacing.
+  - **Hi-res 3-layer crystal dash charge arcs**: Upgraded mount/dash ring charge arcs to a `5×5` (`204×204`/tile) 3-layer crystal prism stack (beveled body + pure-white specular ridge + tight outer halo + circular spark orb) with widened 12/6 o'clock gap and uncluttered `2/2` pill badge.
+  - **Recalibrated default layout & 100% scale baseline**: Baked updated default HUD positions, `283×193` damage meter dimensions, and `100%` scale baselines (with seamless one-time migration for existing `v1.4.0` profiles).
 - **v1.4.0 Tactical Upgrade**:
   - **Downed teammate compass**: Compact directional arrow + live distance badge (`64×22`) mounted beside downed party frames, with automatic screen-edge flip and minimap-offset (`Far`) fallback.
   - **Themed revive progress bar**: Replaces the built-in self-down / ally-revive progress bar with an animated, movable dark-slate frame (toggleable in Display settings).

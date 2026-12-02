@@ -1,34 +1,101 @@
 local _, AW = ...
 local MEDIA, L = AW.MEDIA, AW.L
-local Texture, Picture, Rotate, Text = AW.Texture, AW.Picture, AW.Rotate, AW.Text
-local Group, ShadeHealth, Compact = AW.Group, AW.ShadeHealth, AW.Compact
+local Texture, SetArt, Picture, Rotate, Text = AW.Texture, AW.SetArt, AW.Picture, AW.Rotate, AW.Text
+local Group, Compact = AW.Group, AW.Compact
 
-local BOSS_FILL_WIDTH = 358
+local WATCH_FULL_W = 400
 local BOSS_COLORS = {
-    boss = { .94, .29, .36 },
-    final = { 1, .24, .20 },
-    rift = { .74, .48, 1 },
-    guardian = { .52, .80, .88 },
-    key = { .36, .84, .92 },
+    boss     = { .88, .16, .24 },
+    final    = { .96, .18, .18 },
+    rift     = { .72, .44, 1 },
+    guardian = { .30, .74, .82 },
+    key      = { .36, .84, .92 },
+}
+
+-- Single-source-of-truth geometry matching build_hud_vector_blp.ps1 (2x SVG -> BLP2)
+local BAR_SPECS = {
+    forged = {
+        boss   = { art = "forged-boss",      w = WATCH_FULL_W, h = 82, fillW = 327, fillH = 28, fillX = 60, fillY = -28, nameX = 18 },
+        guard  = { art = "forged-guard",     w = WATCH_FULL_W, h = 32, fillW = 380, fillH = 20, fillX = 10, fillY = -6,  nameX = 18 },
+        toggle = { art = "forged-guard-tab", w = 96, h = 38, yCenter = 1 },
+        bossToGuardGap = -1,
+        bossToBossGap  = -4,
+        fillTex = MEDIA .. "shared\\fill-forged.blp",
+        tipAlpha = .34, tipGlowAlpha = .30, tipGlowW = 10,
+    },
+    blade = {
+        boss   = { art = "blade-boss",       w = WATCH_FULL_W, h = 56, fillW = 353, fillH = 28, fillX = 34, fillY = -14, nameX = 28 },
+        guard  = { art = "blade-guard-full", w = WATCH_FULL_W, h = 36, fillW = 378, fillH = 22, fillX = 11, fillY = -7,  nameX = 18 },
+        toggle = { art = "blade-guard-btn",  w = 68, h = 36, yCenter = 0 },
+        bossToGuardGap = -2,
+        bossToBossGap  = 2,
+        fillTex = MEDIA .. "shared\\fill-blade.blp",
+        tipAlpha = .95, tipGlowAlpha = .85, tipGlowW = 20,
+    },
 }
 
 function AW.CreateBossWatch()
-    local watch = Group("watch", L("Boss health", "首领血条"), 376, 28, "TOP", 0, -76)
+    local watch = Group("watch", L("Boss health", "首领血条"), WATCH_FULL_W, 44, "TOP", 0, -76)
     local bosses = {}
     local lastVisibleRow = nil
+    local barStyle = "forged"
 
     local function BossRow(index)
         if bosses[index] then return bosses[index] end
         local row = CreateFrame("Frame", nil, watch)
-        row:SetSize(376, 28)
-        row:SetPoint("TOP", watch, "TOP", 0, -(index - 1) * 26)
-        Texture(row, "slate-boss-slim", "BACKGROUND", 376, 28)
+        row:SetSize(WATCH_FULL_W, 82)
+        row:SetPoint("TOP", watch, "TOP", 0, -(index - 1) * 44)
+        local baseLevel = row:GetFrameLevel()
 
-        -- Subtle crimson pulsing border glow when boss is enraged
+        -- Layer 0: Deep recessed well backing
+        row.wellBg = Picture(row, MEDIA .. "shared\\bar-well-bg.blp", "BACKGROUND", 327, 28)
+        row.wellBg:SetPoint("TOPLEFT", row, "TOPLEFT", 60, -28)
+
+        -- Layer 1 & 2: Smooth trail + live health fill (masked strictly behind Layer 4 vector bezel)
+        row.trail = CreateFrame("StatusBar", nil, row)
+        row.trail:SetSize(327, 28)
+        row.trail:SetPoint("TOPLEFT", row, "TOPLEFT", 60, -28)
+        row.trail:SetFrameLevel(baseLevel + 1)
+        row.trail:SetStatusBarTexture(MEDIA .. "shared\\fill-forged.blp")
+        row.trail:SetStatusBarColor(1, .84, .70, .44)
+        row.trail:SetMinMaxValues(0, 1)
+        row.trail:SetValue(1)
+
+        row.health = CreateFrame("StatusBar", nil, row)
+        row.health:SetSize(327, 28)
+        row.health:SetPoint("TOPLEFT", row, "TOPLEFT", 60, -28)
+        row.health:SetFrameLevel(baseLevel + 2)
+        row.health:SetStatusBarTexture(MEDIA .. "shared\\fill-forged.blp")
+        row.health:SetMinMaxValues(0, 1)
+        row.shownShare, row.targetShare, row.trailShare = 0, 0, 0
+        row.fillWidth, row.fillHeight = 327, 28
+
+        row.tip = row.health:CreateTexture(nil, "ARTWORK", nil, 2)
+        row.tip:SetSize(2, 28)
+        row.tip:SetTexture("Interface\\Buttons\\WHITE8X8")
+        row.tip:Hide()
+
+        row.tipGlow = row.health:CreateTexture(nil, "OVERLAY")
+        row.tipGlow:SetTexture(MEDIA .. "shared\\bar-tip-glow.blp")
+        row.tipGlow:SetBlendMode("ADD")
+        row.tipGlow:SetSize(16, 32)
+        row.tipGlow:Hide()
+
+        -- Layer 4: Native-RGBA vector bezel OVERLAY mask
+        local overlay = CreateFrame("Frame", nil, row)
+        overlay:SetAllPoints(row)
+        overlay:SetFrameLevel(baseLevel + 4)
+        row.overlay = overlay
+
+        row.frameArt = Texture(overlay, "forged-boss", "ARTWORK", WATCH_FULL_W, 82)
+        row.frameArt:ClearAllPoints()
+        row.frameArt:SetAllPoints(overlay)
+
+        -- Layer 5: Enraged crimson border pulse
         local enrageGlow = CreateFrame("Frame", nil, row)
-        enrageGlow:SetPoint("TOPLEFT", -1, 1)
-        enrageGlow:SetPoint("BOTTOMRIGHT", 1, -1)
-        enrageGlow:SetFrameLevel(row:GetFrameLevel() + 3)
+        enrageGlow:SetPoint("TOPLEFT", row.health, "TOPLEFT", -2, 2)
+        enrageGlow:SetPoint("BOTTOMRIGHT", row.health, "BOTTOMRIGHT", 2, -2)
+        enrageGlow:SetFrameLevel(baseLevel + 5)
         enrageGlow:Hide()
         do
             local function Edge(p1, p2, w, h)
@@ -48,44 +115,31 @@ function AW.CreateBossWatch()
         end
         row.enrageGlow = enrageGlow
 
-        row.trail = CreateFrame("StatusBar", nil, row)
-        row.trail:SetSize(BOSS_FILL_WIDTH, 16)
-        row.trail:SetPoint("CENTER")
-        row.trail:SetStatusBarTexture(MEDIA .. "shared\\boss-health.blp")
-        row.trail:SetStatusBarColor(1, .84, .70, .44)
-        row.trail:SetMinMaxValues(0, 1)
-        row.trail:SetValue(1)
+        -- Layer 6: Permanent top typography frame
+        local textOverlay = CreateFrame("Frame", nil, row)
+        textOverlay:SetAllPoints(row.health)
+        textOverlay:SetFrameLevel(baseLevel + 6)
+        row.textOverlay = textOverlay
 
-        row.health = CreateFrame("StatusBar", nil, row)
-        row.health:SetSize(BOSS_FILL_WIDTH, 16)
-        row.health:SetPoint("CENTER")
-        row.health:SetFrameLevel(row.trail:GetFrameLevel() + 1)
-        row.health:SetStatusBarTexture(MEDIA .. "shared\\boss-health.blp")
-        row.health:SetMinMaxValues(0, 1)
-        row.shownShare, row.targetShare, row.trailShare = 0, 0, 0
-        ShadeHealth(row.health)
-
-        row.tip = row.health:CreateTexture(nil, "ARTWORK", nil, 1)
-        row.tip:SetSize(2, 16)
-        row.tip:SetTexture("Interface\\Buttons\\WHITE8X8")
-        row.seal = Texture(row.health, "boss-seal", "OVERLAY", 13, 13, true)
-        row.seal:ClearAllPoints()
-        row.seal:SetPoint("LEFT", 7, 0)
-        row.name = Text(row.health, "GameFontHighlight", "cream", true)
-        row.name:SetPoint("LEFT", 24, 0)
-        row.name:SetWidth(142)
+        row.name = Text(textOverlay, "GameFontHighlight", "cream", true)
+        row.name:SetPoint("LEFT", 18, 0)
+        row.name:SetWidth(140)
         row.name:SetWordWrap(false)
         row.name:SetJustifyH("LEFT")
-        row.status = Text(row.health, "GameFontHighlightSmall", "gold", true)
-        row.status:SetPoint("RIGHT", -124, 0)
+
+        row.status = Text(textOverlay, "GameFontHighlightSmall", "gold", true)
+        row.status:SetPoint("RIGHT", -134, 0)
         row.status:SetJustifyH("RIGHT")
-        row.value = Text(row.health, "GameFontHighlightSmall", "cream", true)
-        row.value:SetPoint("RIGHT", -44, 0)
-        row.value:SetWidth(86)
+
+        row.value = Text(textOverlay, "GameFontHighlightSmall", "cream", true)
+        row.value:SetPoint("RIGHT", -48, 0)
+        row.value:SetWidth(88)
         row.value:SetJustifyH("RIGHT")
-        row.percent = Text(row.health, "GameFontHighlightSmall", "gold", true)
-        row.percent:SetPoint("RIGHT", -8, 0)
+
+        row.percent = Text(textOverlay, "GameFontHighlightSmall", "gold", true)
+        row.percent:SetPoint("RIGHT", -12, 0)
         row.percent:SetJustifyH("RIGHT")
+
         for _, label in ipairs({ row.name, row.status, row.percent, row.value }) do
             local font, size = label:GetFont()
             label:SetFont(font, size, "OUTLINE")
@@ -93,6 +147,7 @@ function AW.CreateBossWatch()
 
         row.link = CreateFrame("Button", nil, row)
         row.link:SetAllPoints(row)
+        row.link:SetFrameLevel(baseLevel + 8)
         row.link:SetScript("OnClick", function() AW.LinkKeyBoss(row.key) end)
         row.link:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -107,7 +162,11 @@ function AW.CreateBossWatch()
     end
 
     local function PaintBossHealth(row, kind, share, enraged, countdown)
-        local red, green, blue = unpack(BOSS_COLORS[kind])
+        local c = BOSS_COLORS[kind]
+        local red, green, blue = c[1], c[2], c[3]
+        if kind == "guardian" and barStyle == "blade" then
+            red, green, blue = .46, .89, 1
+        end
         row.health:SetStatusBarColor(red, green, blue)
         local targetVal = share or 0
         if row.lastKind ~= kind or not row:IsShown() then
@@ -119,8 +178,8 @@ function AW.CreateBossWatch()
         row.targetShare = targetVal
         row.enraged = enraged == true
         if not row.enraged then row.enrageGlow:Hide() end
-        row.tipColorR, row.tipColorG, row.tipColorB = (1 + red) / 2, (1 + green) / 2, (1 + blue) / 2
-        row.seal:SetVertexColor(red, green, blue)
+        row.tipColorR, row.tipColorG, row.tipColorB = (1 + red) * .5, (1 + green) * .5, (1 + blue) * .5
+        row.glowColorR, row.glowColorG, row.glowColorB = red, green, blue
         local status = enraged and L("Enraged", "狂暴") or (kind == "final" and L("Final", "终局") or "")
         row.status:SetText(countdown and AW.EncounterClock(countdown) or status)
         if enraged or (countdown and countdown <= 10) then
@@ -131,44 +190,100 @@ function AW.CreateBossWatch()
         row.percent:SetText(share and string.format("%d%%", math.floor(100 * share)) or "—")
     end
 
-    local guardSummary = CreateFrame("Button", nil, watch)
-    guardSummary:SetSize(54, 24)
-    Texture(guardSummary, "panel-pill", "BACKGROUND", 54, 24)
-    local guardHl = Texture(guardSummary, "panel-pill", "HIGHLIGHT", 54, 24)
-    guardHl:SetBlendMode("ADD")
-    guardHl:SetAlpha(.26)
+    local function ShapeRow(row, isGuard)
+        local cfg = BAR_SPECS[barStyle == "blade" and "blade" or "forged"]
+        local spec = isGuard and cfg.guard or cfg.boss
+        if row.appliedShape == spec.art then return spec.h end
+        row.appliedShape = spec.art
+        row.fillWidth, row.fillHeight = spec.fillW, spec.fillH
 
-    guardSummary.arrow = Picture(guardSummary, MEDIA .. "shared\\wing-arrow-v2.blp", "OVERLAY", 11, 11)
-    guardSummary.arrow:SetPoint("LEFT", guardSummary, "LEFT", 8, 0)
+        row.health:SetStatusBarTexture(cfg.fillTex)
+        row.trail:SetStatusBarTexture(cfg.fillTex)
+
+        row:SetSize(spec.w, spec.h)
+        SetArt(row.frameArt, spec.art)
+
+        row.wellBg:SetSize(spec.fillW, spec.fillH)
+        row.wellBg:ClearAllPoints()
+        row.wellBg:SetPoint("TOPLEFT", row, "TOPLEFT", spec.fillX, spec.fillY)
+
+        row.trail:SetSize(spec.fillW, spec.fillH)
+        row.trail:ClearAllPoints()
+        row.trail:SetPoint("TOPLEFT", row, "TOPLEFT", spec.fillX, spec.fillY)
+
+        row.health:SetSize(spec.fillW, spec.fillH)
+        row.health:ClearAllPoints()
+        row.health:SetPoint("TOPLEFT", row, "TOPLEFT", spec.fillX, spec.fillY)
+
+        row.lastTipCur = nil
+        row.lastTipShown = nil
+        row.name:ClearAllPoints()
+        row.name:SetPoint("LEFT", spec.nameX, 0)
+        row.name:SetWidth(math.max(96, spec.fillW - 190))
+        return spec.h
+    end
+
+    local guardSummary = CreateFrame("Button", nil, watch)
+    guardSummary:SetSize(96, 38)
+    guardSummary:SetFrameLevel(watch:GetFrameLevel() + 10)
+    guardSummary.bg = Texture(guardSummary, "forged-guard-tab", "BACKGROUND", 96, 38)
+    local guardHl = guardSummary:CreateTexture(nil, "HIGHLIGHT")
+    guardHl:SetAllPoints()
+    guardHl:SetTexture(1, 1, 1, .16)
+
+    guardSummary.arrow = Picture(guardSummary, MEDIA .. "shared\\wing-arrow-v2.blp", "OVERLAY", 15, 15)
+    guardSummary.arrow:SetPoint("CENTER", guardSummary, "CENTER", 0, 1)
 
     guardSummary.label = Text(guardSummary, "GameFontHighlightSmall", "gold", true)
     guardSummary.label:SetShadowOffset(0, 0)
     do
         local f = guardSummary.label:GetFont()
-        if f then guardSummary.label:SetFont(f, 11, "OUTLINE") end
+        if f then guardSummary.label:SetFont(f, 12, "OUTLINE") end
     end
     guardSummary.label:SetJustifyH("CENTER")
     guardSummary.label:SetJustifyV("MIDDLE")
-    guardSummary.label:SetPoint("CENTER", guardSummary, "CENTER", 7, 0)
 
     local function PaintGuardToggle(expanded, extraCount)
+        local isBlade = (barStyle == "blade")
+        local tSpec = BAR_SPECS[isBlade and "blade" or "forged"].toggle
+        guardSummary:SetSize(tSpec.w, tSpec.h)
+        SetArt(guardSummary.bg, tSpec.art)
+        guardSummary.bg:SetSize(tSpec.w, tSpec.h)
+        if isBlade then
+            guardSummary.label:SetText(expanded and "" or ("+" .. tostring(extraCount or 0)))
+        else
+            guardSummary.label:SetText(expanded and L("Fold", "收") or ("+" .. tostring(extraCount or 0)))
+        end
+        local lbl = guardSummary.label:GetText()
+        local hasText = lbl and lbl ~= ""
+        local arrowSize = hasText and 20 or 24
+        local gap = 2
+        guardSummary.arrow:SetSize(arrowSize, arrowSize)
+        guardSummary.arrow:ClearAllPoints()
+        guardSummary.label:ClearAllPoints()
+        if not hasText then
+            guardSummary.arrow:SetPoint("CENTER", guardSummary, "CENTER", 0, tSpec.yCenter)
+        else
+            local textW = guardSummary.label:GetStringWidth() or 0
+            local totalW = arrowSize + gap + textW
+            guardSummary.arrow:SetPoint("LEFT", guardSummary, "CENTER", -totalW * .5, tSpec.yCenter)
+            guardSummary.label:SetPoint("LEFT", guardSummary.arrow, "RIGHT", gap, 0)
+        end
         if expanded then
             Rotate(guardSummary.arrow, 0)
             local g = AW.currentTheme.gold
             guardSummary.arrow:SetVertexColor(g[1], g[2], g[3], 1)
-            guardSummary.label:SetText(L("Fold", "收"))
             guardSummary.label:SetTextColor(g[1], g[2], g[3], 1)
         else
             Rotate(guardSummary.arrow, math.pi)
             guardSummary.arrow:SetVertexColor(.56, .88, .98, 1)
-            guardSummary.label:SetText("+" .. tostring(extraCount or 0))
-            guardSummary.label:SetTextColor(.76, .95, 1, 1)
+            guardSummary.label:SetTextColor(.82, .96, 1, 1)
         end
     end
 
     local function ShowGuardTooltip(self)
         local extraCount = guardSummary.extraCount or 0
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:ClearLines()
         GameTooltip:AddLine(L("Guardian health bars", "守卫血条"), unpack(AW.currentTheme.gold))
         if guardSummary.showAll then
@@ -190,6 +305,7 @@ function AW.CreateBossWatch()
 
     local function Update(keys)
         local settings, editing = AW.settings, AW.editing
+        local cfg = BAR_SPECS[barStyle == "blade" and "blade" or "forged"]
         local current, guards, seen = {}, {}, {}
         local function Add(unit, kind)
             local hp, hpm = tonumber(unit.hp), tonumber(unit.hpm)
@@ -239,13 +355,17 @@ function AW.CreateBossWatch()
         for i = 1, guardSummary.showAll and #guards or math.min(1, #guards) do
             current[#current + 1] = guards[i]
         end
-        local count = 0
-        for _, encounter in ipairs(current) do
+        local count, yOff = 0, 0
+        for idx, encounter in ipairs(current) do
             count = count + 1
             local row = BossRow(count)
             local boss, kind = encounter.data, encounter.kind
+            local isGuard = (kind == "guardian")
+            local rowH = ShapeRow(row, isGuard)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, -yOff)
             local share = encounter.hp and math.min(1, encounter.hp / encounter.hpm)
-            local prefix = kind == "rift" and L("Crystal  ", "水晶  ") or kind == "guardian" and L("Guard  ", "守卫  ") or ""
+            local prefix = kind == "rift" and L("Crystal  ", "水晶  ") or isGuard and L("Guard  ", "守卫  ") or ""
             local name = prefix .. (boss.name or "")
             if kind == "key" then
                 name = boss.name and (L("Key  ", "钥匙  ") .. boss.name) or L("Dungeon key boss", "地牢钥匙首领")
@@ -254,29 +374,44 @@ function AW.CreateBossWatch()
             row.name:SetText(name)
             row.key = kind == "key" and boss or nil
             row.link:SetShown(row.key ~= nil)
-            PaintBossHealth(row, kind, share, kind ~= "guardian" and tonumber(boss.state) == 1, row.key and boss.left)
-            row.value:SetText(share and (Compact(encounter.hp) .. " / " .. Compact(encounter.hpm)) or L("Health unknown", "血量未知"))
+            PaintBossHealth(row, kind, share, not isGuard and tonumber(boss.state) == 1, row.key and boss.left)
+            row.value:SetText(share and Compact(encounter.hp) or L("Health unknown", "血量未知"))
             row:Show()
+            local nextEnc = current[idx + 1]
+            local nextIsGuard = nextEnc and nextEnc.kind == "guardian"
+            if isGuard then
+                yOff = yOff + rowH - 1
+            elseif nextIsGuard then
+                yOff = yOff + rowH + cfg.bossToGuardGap
+            else
+                yOff = yOff + rowH + cfg.bossToBossGap
+            end
         end
         if count == 0 and editing then
             local preview1 = BossRow(1)
+            local h1 = ShapeRow(preview1, false)
+            preview1:ClearAllPoints()
+            preview1:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, 0)
             preview1.key = nil
             preview1.link:Hide()
             preview1.name:SetText(L("Boss health", "首领血条 1"))
             PaintBossHealth(preview1, "boss", .72)
-            preview1.value:SetText("720k / 1.0m")
+            preview1.value:SetText("720k")
             preview1:Show()
 
+            extra = 2
+            firstGuard = 2
             local preview2 = BossRow(2)
+            ShapeRow(preview2, true)
+            preview2:ClearAllPoints()
+            preview2:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, -(h1 + cfg.bossToGuardGap))
             preview2.key = nil
             preview2.link:Hide()
             preview2.name:SetText(L("Guard  Preview", "守卫  血条 2"))
             PaintBossHealth(preview2, "guardian", .46)
-            preview2.value:SetText("460k / 1.0m")
+            preview2.value:SetText("460k")
             preview2:Show()
             count = 2
-            firstGuard = 2
-            extra = 2
         end
         for i = count + 1, #bosses do bosses[i]:Hide() end
         lastVisibleRow = count > 0 and bosses[count] or nil
@@ -284,12 +419,18 @@ function AW.CreateBossWatch()
         if extra > 0 then
             guardSummary.extraCount = extra
             guardSummary:ClearAllPoints()
-            guardSummary:SetPoint("RIGHT", bosses[firstGuard], "LEFT", -2, 0)
+            if barStyle == "blade" then
+                guardSummary:SetPoint("LEFT", bosses[firstGuard], "RIGHT", -2, 0)
+            else
+                local anchorRow = guardSummary.showAll and bosses[count] or bosses[firstGuard]
+                guardSummary:SetPoint("TOP", anchorRow, "BOTTOM", 0, 4)
+            end
             PaintGuardToggle(guardSummary.showAll, extra)
         end
     end
 
     local function Animate(delta, clock)
+        local cfg = BAR_SPECS[barStyle == "blade" and "blade" or "forged"]
         for i = 1, #bosses do
             local row = bosses[i]
             if row:IsShown() then
@@ -310,17 +451,26 @@ function AW.CreateBossWatch()
                     row.trailShare = trail
                     row.trail:SetValue(trail)
                 end
-                local showTip = cur > .01 and cur < .995
+                local showTip = cur > .012 and cur < .992
                 if row.lastTipShown ~= showTip then
                     row.lastTipShown = showTip
                     row.tip:SetShown(showTip)
+                    row.tipGlow:SetShown(showTip)
                 end
-                if showTip and (row.lastTipCur ~= cur or row.lastTipR ~= row.tipColorR) then
+                if showTip and (row.lastTipCur ~= cur or row.lastTipR ~= row.tipColorR or row.lastTipStyle ~= barStyle) then
                     row.lastTipCur = cur
                     row.lastTipR = row.tipColorR
+                    row.lastTipStyle = barStyle
+                    local xPos = (row.fillWidth or 329) * cur
+                    local fH = row.fillHeight or 26
+                    row.tip:SetSize(2, fH)
                     row.tip:ClearAllPoints()
-                    row.tip:SetPoint("RIGHT", row.health, "LEFT", BOSS_FILL_WIDTH * cur, 0)
-                    row.tip:SetVertexColor(row.tipColorR or 1, row.tipColorG or .7, row.tipColorB or .7, .82)
+                    row.tip:SetPoint("RIGHT", row.health, "LEFT", xPos, 0)
+                    row.tip:SetVertexColor(row.tipColorR or 1, row.tipColorG or .7, row.tipColorB or .7, cfg.tipAlpha)
+                    row.tipGlow:SetSize(cfg.tipGlowW, fH + 4)
+                    row.tipGlow:ClearAllPoints()
+                    row.tipGlow:SetPoint("CENTER", row.health, "LEFT", xPos, 0)
+                    row.tipGlow:SetVertexColor(row.glowColorR or 1, row.glowColorG or .5, row.glowColorB or .5, cfg.tipGlowAlpha)
                 end
                 if row.enraged then
                     if not row.enrageGlow:IsShown() then row.enrageGlow:Show() end
@@ -330,10 +480,21 @@ function AW.CreateBossWatch()
         end
     end
 
+    local function ApplyBarStyle(style)
+        style = (style == "blade") and "blade" or "forged"
+        barStyle = style
+        for i = 1, #bosses do bosses[i].appliedShape = nil end
+        PaintGuardToggle(guardSummary.showAll, guardSummary.extraCount or 2)
+    end
+
     return {
         watch = watch,
         update = Update,
         animate = Animate,
-        anchorTarget = function() return lastVisibleRow end,
+        applyBarStyle = ApplyBarStyle,
+        anchorTarget = function()
+            if barStyle ~= "blade" and guardSummary:IsShown() then return guardSummary end
+            return lastVisibleRow
+        end,
     }
 end
