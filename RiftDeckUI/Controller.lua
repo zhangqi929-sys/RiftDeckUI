@@ -19,15 +19,27 @@ function AW.CreatePadGlyph(label, key, right)
     return glyph
 end
 
-function AW.RegisterGamepad(panel, themeMenu, title)
+function AW.RegisterGamepad(panel, themeMenu, title, spoilsWin, profileModal, previewBar)
     if not (pad and pad.AddFrameScreen and GameMenuFrame and GameMenuButtonLogout) then return end
+    if profileModal and profileModal.GetName then
+        pad.AddFrameScreen(profileModal:GetName(), 125, function() profileModal:Hide() end)
+    end
     pad.AddFrameScreen(panel:GetName(), 120, function() panel:Hide() end, {
         first = function() return panel:GamepadFocus() end,
     })
     pad.AddFrameScreen(themeMenu:GetName(), 115, function() themeMenu:Hide() end)
+    if spoilsWin and spoilsWin.GetName then
+        pad.AddFrameScreen(spoilsWin:GetName(), 112, function() spoilsWin:Hide() end)
+    end
+    if previewBar and previewBar.GetName then
+        pad.AddFrameScreen(previewBar:GetName(), 110, function()
+            if AW.SetPreviewAll then AW.SetPreviewAll(false) end
+        end)
+    end
     if pad.OnDevice then
         pad.OnDevice(function()
             if panel:IsShown() then panel:ReadOptions() end
+            if previewBar and previewBar.RefreshButtons then previewBar:RefreshButtons() end
         end)
     end
 

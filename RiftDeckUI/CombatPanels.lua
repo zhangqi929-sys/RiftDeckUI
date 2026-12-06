@@ -275,7 +275,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
           desc = L("Extra targets hit by multi-target and chain spells.", "多目标与连锁类法术可额外命中的目标数量。") },
         { key = "echo", label = L("Echo", "法术回响"),       tipTitle = L("Echo chance", "法术回响"),              style = "nativePercent", capKey = "echo",
           desc = L("Chance for a spell to echo and cast an extra time.", "法术施放时触发回响并额外施放一次的概率。") },
-        { key = "dot",  label = L("DoT haste", "DoT急速"),   tipTitle = L("DoT tick haste", "持续伤害急速"),       style = "nativeSignedPercent",
+        { key = "dot",  label = L("DoT haste", "DoT急速"),   tipTitle = L("DoT tick haste", "持续伤害急速"),       style = "nativeSignedPercent", capKey = "haste",
           desc = L("Increases how quickly damage-over-time effects tick.", "加快所有持续伤害（DoT）跳伤频率的百分比加成。") },
         { key = "dots", label = L("DoT stacks", "DoT层数"),  tipTitle = L("Max DoT stacks", "持续伤害层数"),       style = "number",
           desc = L("Maximum stack count allowed for DoT effects.", "持续伤害效果可叠加的最大层数。") },
@@ -320,7 +320,12 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
         end
         local c = capKey and caps and tonumber(caps[capKey])
         if not c or c <= 0 then return nil end
-        return string.format("%.0f%%", c <= 1 and c * 100 or c)
+        local text = string.format("%.0f%%", c <= 1 and c * 100 or c)
+        if capKey == "cdr" and caps and tonumber(caps.haste) and tonumber(caps.haste) > 0 then
+            local h = tonumber(caps.haste)
+            text = text .. string.format(L(" · Haste %.0f%%", " · 急速上限 %.0f%%"), h <= 1 and h * 100 or h)
+        end
+        return text
     end
 
     local function FormatStat(key, style, sample, native, data, caps)
@@ -435,12 +440,23 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
         end
     end
 
+    local EMPTY_STAT = {}
+    local PREVIEW_SAMPLE = {
+        dmg = 2.45, crit = 42, haste = 31, cdr = 36, armor = 54, pickup = 18,
+        speed = 1.28, critdmg = 2.35, aoe = 1.40, dodge = 16, thorns = 120,
+        lifesteal = 8, regen = 45, xp = 1.35, gold = 1.45, luck = 24, echo = 18,
+        block = 14, dr = 22, hp = 14800,
+    }
+    local lastStatSig = nil
     local function ReadRunTables()
-        local sample = AZS_STATS or {}
-        local native = AZS_RUNSTATS or {}
-        local caps = (AZS_GetStatCaps and AZS_GetStatCaps()) or AZS_CAPS or {}
+        local sample = AZS_STATS or EMPTY_STAT
+        local native = AZS_RUNSTATS or EMPTY_STAT
+        local caps = (AZS_GetStatCaps and AZS_GetStatCaps()) or AZS_CAPS or EMPTY_STAT
         local staleSample = AZS_ZONE_UPDATED and (not AZS_STATS_UPDATED or AZS_STATS_UPDATED < AZS_ZONE_UPDATED)
-        if staleSample then sample = {} end
+        if staleSample then
+            sample = EMPTY_STAT
+            native = EMPTY_STAT
+        end
         return sample, native, caps, staleSample
     end
 
@@ -448,8 +464,10 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
         expanded = not expanded
         drawer:SetShown(expanded)
         toggleText:SetText(expanded and L("Hide −", "收起 −") or L("Details +", "详情 +"))
+        lastStatSig = nil
         if expanded then
-            local sample, native, caps = ReadRunTables()
+            local sample, native, caps, stale = ReadRunTables()
+            if (stale or next(sample) == nil) and (AW.editing or AW.previewAll) then sample = PREVIEW_SAMPLE end
             RefreshExpanded(sample, native, lastData, caps)
         end
     end)
@@ -460,8 +478,16 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
         if not panel:IsShown() then return end
 
         local sample, native, caps, staleSample = ReadRunTables()
+        local usePreview = (editing or AW.previewAll) and (staleSample or (next(sample) == nil and next(native) == nil))
+        if usePreview then sample = PREVIEW_SAMPLE end
+        local sig = tostring(AZS_STATS_UPDATED or 0) .. ":" .. tostring(AZS_ZONE_UPDATED or 0)
+            .. ":" .. tostring(data and data.hpm or 0) .. ":" .. (expanded and "1" or "0")
+            .. ":" .. (usePreview and "P" or "L") .. ":" .. (ui.Theme().id or "")
+        if sig == lastStatSig then return end
+        lastStatSig = sig
+
         local zoneToken = AZS_ZONE_UPDATED or 0
-        local sameRun = (lastZoneToken == zoneToken) and not staleSample
+        local sameRun = (lastZoneToken == zoneToken) and not staleSample and not usePreview
         lastZoneToken = zoneToken
 
         for _, slot in ipairs(tiles) do
@@ -485,7 +511,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
                 slot.val:SetTextColor(def.color[1], def.color[2], def.color[3])
             end
 
-            if sameRun and numVal and slot.prevNum and numVal > slot.prevNum + .05 then
+            if sameRun and numVal and slot.prevNum and numVal >= slot.prevNum + .5 then
                 local diff = numVal - slot.prevNum
                 if slot.flashLeft <= 0 then activeFlashes = activeFlashes + 1 end
                 slot.flashLeft = DELTA_FLASH_SEC
@@ -534,11 +560,18 @@ end
 local METER_DEFAULT_W, METER_DEFAULT_H = 283, 193
 local METER_MIN_W, METER_MAX_W = 210, 460
 local METER_MIN_H, METER_MAX_H = 136, 440
+function AW.ClampMeterSize(w, h)
+    local width = math.floor((tonumber(w) or METER_DEFAULT_W) + .5)
+    local height = math.floor((tonumber(h) or METER_DEFAULT_H) + .5)
+    return math.max(METER_MIN_W, math.min(METER_MAX_W, width)), math.max(METER_MIN_H, math.min(METER_MAX_H, height))
+end
+
 local METER_MAX_ROWS = 14
 local METER_PALETTE = {
     damage = { { .96, .80, .38 }, { .92, .62, .26 }, { .46, .82, .96 }, { .56, .68, .82 }, { .44, .56, .70 } },
     boss   = { { .98, .38, .36 }, { .96, .58, .30 }, { .94, .76, .34 }, { .82, .48, .44 }, { .64, .44, .46 } },
     heal   = { { .26, .88, .56 }, { .22, .78, .72 }, { .38, .86, .42 }, { .44, .72, .62 }, { .36, .58, .54 } },
+    taken  = { { .92, .28, .38 }, { .86, .42, .30 }, { .78, .54, .30 }, { .64, .44, .42 }, { .52, .42, .44 } },
 }
 local METER_PREVIEW = {
     { name = AW.L("Holy Judgment", "圣光裁决"), dmg = 4820000, dps = 18400, share = 41, icon = "Interface\\Icons\\Spell_Holy_HolyBolt",
@@ -560,12 +593,48 @@ local function MeterClassToken(rawClass)
     return info and info.token or nil
 end
 
+local DEFAULT_CLASS_RGB = { .58, .74, .92 }
+local classRgbCache = {}
 local function MeterClassRgb(token)
-    local c = token and RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
-    return c and { c.r, c.g, c.b } or { .58, .74, .92 }
+    if not token then return DEFAULT_CLASS_RGB end
+    local cached = classRgbCache[token]
+    if cached then return cached end
+    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
+    if not c then return DEFAULT_CLASS_RGB end
+    cached = { c.r, c.g, c.b }
+    classRgbCache[token] = cached
+    return cached
 end
 
-local function FormatComma(n)
+local PREVIEW_TAKEN = {
+    { name = AW.L("Shadowflame Breath", "暗影烈焰吐息"), dmg = 48200, dps = 214, share = 54 },
+    { name = AW.L("Bone Storm", "玛洛加尔旋风斩"), dmg = 24600, dps = 109, share = 28 },
+    { name = AW.L("Frost Nova", "冰霜新星"), dmg = 10100, dps = 45, share = 11 },
+    { name = AW.L("Melee", "普通近战攻击"), dmg = 6300, dps = 28, share = 7 },
+}
+local PREVIEW_PARTY = {
+    { name = AW.L("Paladin", "圣骑士"), class = 2, dmg = 21400000, dps = 81200, share = 35 },
+    { name = AW.L("Frostwhisper", "霜语者"), class = 8, dmg = 18300000, dps = 69400, share = 30 },
+    { name = AW.L("Shadowblade", "影刃行者"), class = 4, dmg = 12600000, dps = 47800, share = 20 },
+    { name = AW.L("Voidweaver", "虚空织梦"), class = 9, dmg = 9400000, dps = 35600, share = 15 },
+}
+
+local function FormatComma(n, raw)
+    if type(raw) == "string" and raw:match("^%s*-?%d+%s*$") then
+        if AZS and AZS.CombatAmount then
+            local out = AZS.CombatAmount(raw, true)
+            if out and out ~= "" and out ~= "–" then return out end
+        end
+        local s, k = raw:match("^%s*(-?%d+)%s*$")
+        repeat
+            s, k = string.gsub(s, "^(-?%d+)(%d%d%d)", "%1,%2")
+        until k == 0
+        return s
+    end
+    if AZS and AZS.CombatAmount then
+        local out = AZS.CombatAmount(n, true)
+        if out and out ~= "" and out ~= "–" then return out end
+    end
     local s, k = string.format("%.0f", tonumber(n) or 0)
     repeat
         s, k = string.gsub(s, "^(-?%d+)(%d%d%d)", "%1,%2")
@@ -574,13 +643,13 @@ local function FormatComma(n)
 end
 
 local METER_SCHOOLS = {
-    { 1,  "Physical", "物理" },
-    { 2,  "Holy",     "神圣" },
-    { 4,  "Fire",     "火焰" },
-    { 8,  "Nature",   "自然" },
-    { 16, "Frost",    "冰霜" },
-    { 32, "Shadow",   "暗影" },
-    { 64, "Arcane",   "奥术" },
+    { 1,  "Physical", "物理", { .84, .76, .58 } },
+    { 2,  "Holy",     "神圣", { 1.00, .90, .44 } },
+    { 4,  "Fire",     "火焰", { 1.00, .46, .18 } },
+    { 8,  "Nature",   "自然", { .34, .90, .46 } },
+    { 16, "Frost",    "冰霜", { .36, .84, 1.00 } },
+    { 32, "Shadow",   "暗影", { .72, .46, 1.00 } },
+    { 64, "Arcane",   "奥术", { .96, .56, .96 } },
 }
 
 local function SchoolName(mask, L)
@@ -596,6 +665,24 @@ local function SchoolName(mask, L)
         end
     end
     return found
+end
+
+local function SchoolColor(mask)
+    mask = tonumber(mask) or 0
+    if mask <= 0 then return nil end
+    for i = #METER_SCHOOLS, 1, -1 do
+        local s = METER_SCHOOLS[i]
+        if math.floor(mask / s[1]) % 2 == 1 then
+            return s[4]
+        end
+    end
+    return nil
+end
+
+local function EntrySharePct(entry, dmg, total)
+    if total and total > 0 then return dmg / total * 100 end
+    local s = tonumber(entry and entry.share) or 0
+    return (s > 0 and s <= 1) and (s * 100) or s
 end
 
 local function ActiveBossName()
@@ -667,6 +754,7 @@ local function CreateMeterTracker(L)
         ClearSamples(samples.heal)
         wipe(samples.totalDmg)
         wipe(samples.totalHeal)
+        wipe(spellLineCache)
         lastDmgTotal, lastBossTotal, lastHealTotal, lastBossName = 0, 0, 0, nil
     end
 
@@ -674,9 +762,9 @@ local function CreateMeterTracker(L)
         local lineName = spellName
         if spellId and spellId > 0 then
             local cached = spellLineCache[spellId]
-            if cached == nil then
-                cached = (AZSApiMeter and AZSApiMeter.LineForSpell and AZSApiMeter.LineForSpell(spellId)) or false
-                spellLineCache[spellId] = cached
+            if not cached and AZSApiMeter and AZSApiMeter.LineForSpell then
+                cached = AZSApiMeter.LineForSpell(spellId)
+                if cached then spellLineCache[spellId] = cached end
             end
             if cached then lineName = cached end
         end
@@ -739,8 +827,9 @@ local function CreateMeterTracker(L)
                 amount, overkill, school, _, _, _, critical = select(9, ...)
                 spellId, spellName = 0, L("Attack", "自动攻击")
             else
-                local _
-                spellId, spellName, _, amount, overkill, school, _, _, _, critical = select(9, ...)
+                local spellSchool
+                spellId, spellName, spellSchool, amount, overkill, school, _, _, _, critical = select(9, ...)
+                if (not school or school == 0) and spellSchool and spellSchool > 0 then school = spellSchool end
             end
             if type(amount) ~= "number" or amount <= 0 then return end
             local crit = critical and true or false
@@ -759,7 +848,7 @@ local function CreateMeterTracker(L)
         AZS.On("AZSZONE", ResetAll)
         AZS.On("AZSGROUP", function(msg)
             if not AZS_List then return end
-            local list = AZS_List(msg or "", GROUP_FIELDS)
+            local list = AZS_List(msg or "", GROUP_FIELDS, { dmg = "rawAmount", dps = "rawRate" })
             local byHero = {}
             for i = 1, #list do
                 local r = list[i]
@@ -777,6 +866,8 @@ local function CreateMeterTracker(L)
                             name = (spellName and spellName ~= "") and spellName or tostring(r.name),
                             dmg = dmg,
                             dps = tonumber(r.dps) or 0,
+                            rawAmount = r.rawAmount,
+                            iconSpell = tonumber(r.iconSpell) or tonumber(r.spell) or 0,
                         }
                     end
                 end
@@ -910,7 +1001,7 @@ local function CreateMeterTracker(L)
     }
 end
 
-local function BuildMeterPanel(ui, Skin, panelHeads)
+local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
     local L, Text, Tint, Texture = ui.L, ui.Text, ui.Tint, ui.Texture
     local meter = ui.Group("meter", L("Damage meter", "战斗统计"), METER_DEFAULT_W, METER_DEFAULT_H, "BOTTOMRIGHT", -18, 22)
     Skin(meter)
@@ -940,14 +1031,168 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
         { key = "damage", label = L("Damage", "总伤"), empty = L("No damage yet.", "暂无伤害记录") },
         { key = "boss",   label = L("Boss", "首领"),   empty = L("No boss fought yet.", "暂无首领战斗") },
         { key = "heal",   label = L("Heal", "治疗"),   empty = L("No healing yet.", "暂无治疗记录") },
+        { key = "taken",  label = L("Taken", "承伤"),  empty = L("No damage taken.", "暂无承伤记录") },
         { key = "party",  label = L("Party", "队伍"),  empty = L("No party data.", "暂无组队统计") },
     }
-    local curW, curH, visibleRows, barW = METER_DEFAULT_W, METER_DEFAULT_H, 4, 250
+    local curW, curH, visibleRows, barW = METER_DEFAULT_W, METER_DEFAULT_H, 5, 245
     local activeTab, scrollOffset, collapsed, lastEditing, lastGripEdit = "damage", 0, false, false, nil
     local curTotal, curRate, curCount = 0, 0, 0
+    local selectedPeer, meterHudActive = nil, false
     local tabButtons, rows = {}, {}
     local tracker = CreateMeterTracker(L)
-    local RefreshTabs, Update
+    local RefreshTabs, Update, RefreshFlyout
+
+    -- Side Flyout Teammate Breakdown Subcard (Option 2B: pops inward beside Meter when clicking a teammate row!)
+    local flyout = CreateFrame("Frame", "RiftDeckUIMeterFlyout", meter)
+    flyout:SetSize(226, 193)
+    flyout:SetFrameLevel(meter:GetFrameLevel() + 4)
+    flyout:EnableMouse(true)
+    flyout:Hide()
+    meter.linkedChild = flyout
+    do
+        local fEdge = ui.NineSlice(flyout, "panel-base", 10, false, "BACKGROUND")
+        local fSurf = ui.NineSlice(flyout, "panel-surface", 8, true, "BORDER")
+        fSurf:SetVertexColor(.04, .07, .11, .96)
+        if panelSkins then panelSkins[#panelSkins + 1] = fSurf end
+        flyout.edgeSlice = fEdge
+        flyout.title = Text(flyout, "GameFontHighlightSmall", "gold", true)
+        flyout.title:SetPoint("TOPLEFT", 10, -8)
+        flyout.title:SetWidth(184)
+        flyout.title:SetWordWrap(false)
+        flyout.title:SetJustifyH("LEFT")
+        local fClose = CreateFrame("Button", nil, flyout)
+        fClose:SetSize(18, 18)
+        fClose:SetPoint("TOPRIGHT", -6, -5)
+        local fCloseTxt = Text(fClose, "GameFontHighlightSmall", "cream")
+        fCloseTxt:SetPoint("CENTER")
+        fCloseTxt:SetText("×")
+        fClose:SetScript("OnClick", function()
+            selectedPeer = nil
+            flyout:Hide()
+        end)
+        local fDiv = flyout:CreateTexture(nil, "BORDER")
+        fDiv:SetPoint("TOPLEFT", 8, -24)
+        fDiv:SetPoint("TOPRIGHT", -8, -24)
+        fDiv:SetHeight(1)
+        fDiv:SetTexture(1, 1, 1, .35)
+        flyout.div = fDiv
+        flyout.empty = Text(flyout, "GameFontHighlightSmall", "cream")
+        flyout.empty:SetPoint("CENTER", 0, -4)
+        flyout.empty:SetTextColor(.60, .72, .82)
+        flyout.empty:SetText(L("No skill breakdown yet.", "暂无技能明细数据"))
+        flyout.empty:Hide()
+        flyout.rows = {}
+        for k = 1, 6 do
+            local r = CreateFrame("Frame", nil, flyout)
+            r:SetSize(206, 22)
+            r:SetPoint("TOPLEFT", 10, -30 - (k - 1) * 25)
+            r.track = r:CreateTexture(nil, "BACKGROUND")
+            r.track:SetAllPoints()
+            r.track:SetTexture(.07, .11, .16, .88)
+            r.fill = r:CreateTexture(nil, "BORDER")
+            r.fill:SetPoint("TOPLEFT")
+            r.fill:SetPoint("BOTTOMLEFT")
+            r.fill:SetWidth(10)
+            r.fill:SetTexture(1, 1, 1, .52)
+            r.name = Text(r, "GameFontHighlightSmall", "cream", true)
+            r.name:SetPoint("LEFT", 6, 0)
+            r.name:SetWidth(112)
+            r.name:SetWordWrap(false)
+            r.name:SetJustifyH("LEFT")
+            r.val = Text(r, "GameFontHighlightSmall", "cream", true)
+            r.val:SetPoint("RIGHT", -6, 0)
+            r.val:SetJustifyH("RIGHT")
+            r:Hide()
+            flyout.rows[k] = r
+        end
+    end
+
+    local function AnchorFlyout()
+        flyout:ClearAllPoints()
+        local cx = meter:GetCenter()
+        local sw = UIParent:GetWidth() or 1280
+        local relScale = AW.RelativeScale and AW.RelativeScale(meter) or 1
+        if cx and cx * relScale < sw * .5 then
+            flyout:SetPoint("TOPLEFT", meter, "TOPRIGHT", 6, 0)
+        else
+            flyout:SetPoint("TOPRIGHT", meter, "TOPLEFT", -6, 0)
+        end
+        flyout:SetHeight(math.max(180, curH))
+    end
+
+    if AZS and AZS.On then
+        AZS.On("AZSZONE", function()
+            selectedPeer = nil
+            flyout:Hide()
+        end)
+    end
+
+    RefreshFlyout = function()
+        if activeTab ~= "party" or not selectedPeer or collapsed or not meter:IsShown() then
+            flyout:Hide()
+            return
+        end
+        AnchorFlyout()
+        local spells = tracker.GetPartySpells(selectedPeer)
+        -- Fallback to official AZS_GetMeterSnapshot partySourceBreakdowns if AZSGROUP had none
+        if (not spells or #spells == 0) and AZS_GetMeterSnapshot and AZS_GetMeterContext then
+            local ctx = AZS_GetMeterContext()
+            local runId = ctx and ctx.runId
+            local snap = runId and AZS_GetMeterSnapshot({
+                apiVersion = 1,
+                runId = runId,
+                metric = "damage",
+                scope = "owner",
+                ownerId = "hero:" .. tostring(selectedPeer),
+                period = "run",
+                groupBy = "source",
+                windowSeconds = 0,
+            })
+            if snap and snap.rows and #snap.rows > 0 then
+                spells = {}
+                local tot = math.max(1, tonumber(snap.totals and snap.totals.displayAmount) or 1)
+                local srcs = snap.sources
+                for i = 1, #snap.rows do
+                    local sr = snap.rows[i]
+                    local d = tonumber(sr.displayAmount) or tonumber(sr.amount) or tonumber(sr.dmg) or 0
+                    local src = srcs and sr.sourceKey and srcs[sr.sourceKey]
+                    spells[#spells + 1] = {
+                        name = tostring((src and src.name) or sr.label or sr.name or sr.sourceKey or ""),
+                        dmg = d,
+                        pct = (tonumber(sr.share) and sr.share * 100) or (d / tot * 100),
+                    }
+                end
+            end
+        end
+        if (not spells or #spells == 0) and AW.previewAll then
+            spells = {
+                { name = L("Ice Lance", "冰枪术"), dmg = 8400000, pct = 46 },
+                { name = L("Blizzard", "暴风雪"), dmg = 5200000, pct = 28 },
+                { name = L("Frozen Orb", "寒冰宝珠"), dmg = 2900000, pct = 16 },
+                { name = L("Glacial Spike", "冰川尖刺"), dmg = 1800000, pct = 10 },
+            }
+        end
+        flyout.title:SetText(tostring(selectedPeer) .. L(" · Skills", " · 技能构成"))
+        local count = spells and #spells or 0
+        flyout.empty:SetShown(count == 0)
+        local top = count > 0 and math.max(1, tonumber(spells[1].dmg) or 1) or 1
+        local pal = METER_PALETTE.damage
+        for k = 1, 6 do
+            local r = flyout.rows[k]
+            local sp = spells and spells[k]
+            if sp then
+                local col = pal[math.min(k, #pal)]
+                r.fill:SetWidth(math.max(4, 206 * math.min(1, (tonumber(sp.dmg) or 0) / top)))
+                r.fill:SetVertexColor(col[1], col[2], col[3], .55)
+                r.name:SetText(tostring(sp.name or ""))
+                r.val:SetFormattedText("%s (%.0f%%)", Compact(tonumber(sp.dmg) or 0), tonumber(sp.pct) or 0)
+                r:Show()
+            else
+                r:Hide()
+            end
+        end
+        flyout:Show()
+    end
 
     for i, spec in ipairs(tabsSpec) do
         local btn = CreateFrame("Button", nil, body)
@@ -976,6 +1221,10 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
             if activeTab ~= spec.key then
                 activeTab = spec.key
                 scrollOffset = 0
+                if activeTab ~= "party" then
+                    selectedPeer = nil
+                    flyout:Hide()
+                end
                 RefreshTabs()
                 if Update then Update(lastEditing, true) end
             end
@@ -1049,15 +1298,18 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
             local theme = ui.Theme()
             local dmg = tonumber(entry.dmg) or 0
             local dps = tonumber(entry.dps) or 0
-            local share = curTotal > 0 and (dmg / curTotal * 100) or (tonumber(entry.share) or 0)
+            local share = EntrySharePct(entry, dmg, curTotal)
             local log, isRunFallback = tracker.Lookup(activeTab, entry)
 
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
             GameTooltip:ClearLines()
 
+            local dispName = (entry.spell == 0 and entry.name == "Lifesteal")
+                and ((AZS_L and AZS_L["Lifesteal"]) or L("Lifesteal", "吸血"))
+                or tostring(entry.name or "")
             if activeTab == "party" then
                 local col = MeterClassRgb(MeterClassToken(entry.class))
-                GameTooltip:AddLine(tostring(entry.name or ""), col[1], col[2], col[3])
+                GameTooltip:AddLine(dispName, col[1], col[2], col[3])
             else
                 local school = log and SchoolName(log.school, L)
                 local tag = school
@@ -1065,10 +1317,10 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
                     tag = tag and (tag .. " · " .. L("Proc", "触发")) or L("Proc", "触发")
                 end
                 if tag then
-                    GameTooltip:AddDoubleLine(tostring(entry.name or ""), tag,
+                    GameTooltip:AddDoubleLine(dispName, tag,
                         theme.gold[1], theme.gold[2], theme.gold[3], .68, .80, .90)
                 else
-                    GameTooltip:AddLine(tostring(entry.name or ""), unpack(theme.gold))
+                    GameTooltip:AddLine(dispName, unpack(theme.gold))
                 end
             end
 
@@ -1079,9 +1331,9 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
                 end
             end
 
-            GameTooltip:AddDoubleLine(activeTab == "heal" and L("Healing", "总治疗") or L("Damage", "总伤害"),
-                FormatComma(dmg), .76, .84, .90, unpack(theme.cream))
-            GameTooltip:AddDoubleLine(activeTab == "heal" and "HPS" or "DPS",
+            GameTooltip:AddDoubleLine(activeTab == "heal" and L("Healing", "总治疗") or (activeTab == "taken" and L("Damage taken", "总承伤") or L("Damage", "总伤害")),
+                FormatComma(dmg, entry.rawAmount), .76, .84, .90, unpack(theme.cream))
+            GameTooltip:AddDoubleLine(activeTab == "heal" and "HPS" or (activeTab == "taken" and "DTPS" or "DPS"),
                 string.format("%s  (%.1f%%)", Compact(dps), share),
                 .76, .84, .90, unpack(theme.charge))
 
@@ -1147,6 +1399,16 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
         row.ShowTooltip = ShowRowTooltip
         row:SetScript("OnEnter", ShowRowTooltip)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        row:SetScript("OnClick", function(self)
+            if activeTab ~= "party" or not self.entry or not self.entry.name then return end
+            if selectedPeer == self.entry.name then
+                selectedPeer = nil
+                flyout:Hide()
+            else
+                selectedPeer = self.entry.name
+                RefreshFlyout()
+            end
+        end)
         row:Hide()
         rows[i] = row
     end
@@ -1184,9 +1446,9 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
         GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
         GameTooltip:ClearLines()
         GameTooltip:AddLine(tabTitle, unpack(theme.gold))
-        GameTooltip:AddDoubleLine(activeTab == "heal" and L("Exact healing", "精确总治疗") or L("Exact total", "精确总伤害"),
+        GameTooltip:AddDoubleLine(activeTab == "heal" and L("Exact healing", "精确总治疗") or (activeTab == "taken" and L("Exact damage taken", "精确总承伤") or L("Exact total", "精确总伤害")),
             FormatComma(curTotal), .76, .84, .90, unpack(theme.cream))
-        GameTooltip:AddDoubleLine(activeTab == "heal" and L("Average HPS", "全程秒疗") or L("Average DPS", "全程秒伤"),
+        GameTooltip:AddDoubleLine(activeTab == "heal" and L("Average HPS", "全程秒疗") or (activeTab == "taken" and L("Average DTPS", "全程承秒") or L("Average DPS", "全程秒伤")),
             Compact(curRate) .. "/s", .76, .84, .90, unpack(theme.charge))
         local recentTotal = tracker.RecentTotalRate(activeTab)
         if recentTotal then
@@ -1204,11 +1466,11 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
     footHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     local function ReflowMeter(w, h)
-        curW = math.max(METER_MIN_W, math.min(METER_MAX_W, math.floor((tonumber(w) or METER_DEFAULT_W) + .5)))
-        curH = math.max(METER_MIN_H, math.min(METER_MAX_H, math.floor((tonumber(h) or METER_DEFAULT_H) + .5)))
+        curW, curH = AW.ClampMeterSize(w, h)
         visibleRows = math.max(3, math.min(METER_MAX_ROWS, math.floor((curH - 76) / 23)))
         barW = math.max(120, curW - 38)
-        local tabW = math.floor((curW - 16 - 6) / 4)
+        local tabCount = #tabsSpec
+        local tabW = math.floor((curW - 16 - (tabCount - 1) * 2) / tabCount)
         for i, btn in ipairs(tabButtons) do
             btn:SetWidth(tabW)
             btn:ClearAllPoints()
@@ -1253,10 +1515,10 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
         local mx, my = GetCursorPosition()
         local newW = resizeDrag.w + (mx - resizeDrag.mx) / resizeDrag.eff
         local newH = resizeDrag.h + (resizeDrag.my - my) / resizeDrag.eff
-        ApplyMeterSize(newW, newH)
+        ReflowMeter(newW, newH)
+        meter:SetSize(curW, collapsed and 26 or curH)
         local nx = resizeDrag.cx + (curW - resizeDrag.w) * resizeDrag.ratio / 2
         local ny = resizeDrag.cy - (curH - resizeDrag.h) * resizeDrag.ratio / 2
-        AW.SetCoordinates(meter, nx, ny)
         if AW.EDIT and AW.EDIT.selected == meter and AW.EDIT.coordBar then
             AW.EDIT.coordBar:AnchorTo(meter)
             AW.EDIT.coordBar:RefreshValues(nx, ny)
@@ -1265,7 +1527,17 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
     local function EndResize()
         if not resizeDrag then return end
         grip:SetScript("OnUpdate", nil)
-        StepResize()
+        local mx, my = GetCursorPosition()
+        local newW = resizeDrag.w + (mx - resizeDrag.mx) / resizeDrag.eff
+        local newH = resizeDrag.h + (resizeDrag.my - my) / resizeDrag.eff
+        ApplyMeterSize(newW, newH)
+        local nx = resizeDrag.cx + (curW - resizeDrag.w) * resizeDrag.ratio / 2
+        local ny = resizeDrag.cy - (curH - resizeDrag.h) * resizeDrag.ratio / 2
+        AW.SetCoordinates(meter, nx, ny)
+        if AW.EDIT and AW.EDIT.selected == meter and AW.EDIT.coordBar then
+            AW.EDIT.coordBar:AnchorTo(meter)
+            AW.EDIT.coordBar:RefreshValues(nx, ny)
+        end
         resizeDrag = nil
         if AW.settingsPanel and AW.settingsPanel:IsShown() and AW.settingsPanel.tab == "layout" then
             AW.settingsPanel:ReadPosition(true)
@@ -1294,6 +1566,12 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
 
     RefreshTabs = function()
         local theme = ui.Theme()
+        if flyout.edgeSlice then
+            flyout.edgeSlice:SetVertexColor(theme.charge[1], theme.charge[2], theme.charge[3], .92)
+        end
+        if flyout.div then
+            flyout.div:SetVertexColor(theme.charge[1], theme.charge[2], theme.charge[3], .35)
+        end
         for _, btn in ipairs(tabButtons) do
             local on = btn.key == activeTab
             if on then
@@ -1314,7 +1592,11 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
         body:SetShown(not collapsed)
         collapseText:SetText(collapsed and "+" or "−")
         meter:SetHeight(collapsed and 26 or curH)
-        if not collapsed and Update then Update(lastEditing, true) end
+        if collapsed then
+            flyout:Hide()
+        elseif Update then
+            Update(lastEditing, true)
+        end
     end)
 
     meter:EnableMouseWheel(true)
@@ -1327,16 +1609,49 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
         end
     end)
 
+    local takenScratch, takenPool, EMPTY_METER = {}, {}, {}
     local function QueryTab()
         if activeTab == "damage" and AZS_GetMeter then return AZS_GetMeter() end
         if activeTab == "boss" and AZS_GetBossMeter then return AZS_GetBossMeter() end
         if activeTab == "heal" and AZS_GetHealing then return AZS_GetHealing() end
+        if activeTab == "taken" then
+            wipe(takenScratch)
+            local total, n = 0, 0
+            for _, row in ipairs(AZS_TAKEN or EMPTY_METER) do
+                local dmg = tonumber(row.dmg) or 0
+                if dmg > 0 then
+                    total = total + dmg
+                    n = n + 1
+                    local slot = takenPool[n]
+                    if not slot then slot = {}; takenPool[n] = slot end
+                    slot.name = tostring(row.source or L("Unknown", "未知来源"))
+                    slot.dmg = dmg
+                    takenScratch[n] = slot
+                end
+            end
+            if n > 1 then table.sort(takenScratch, CompareHeroSpells) end
+            local runT = math.max(1, (AZS_GetRunTime and AZS_GetRunTime()) or 1)
+            for i = 1, n do
+                local row = takenScratch[i]
+                row.dps = row.dmg / runT
+                row.share = total > 0 and (row.dmg / total * 100) or 0
+            end
+            return takenScratch, total, total / runT
+        end
         if activeTab == "party" and AZS_GetPartyMeter then return AZS_GetPartyMeter() end
-        return {}, 0, 0
+        return EMPTY_METER, 0, 0
     end
 
     local function RowColor(entry, rank)
         if activeTab == "party" then return MeterClassRgb(MeterClassToken(entry.class)) end
+        if activeTab == "damage" or activeTab == "boss" then
+            local log = tracker.Lookup(activeTab, entry)
+            local sc = log and SchoolColor(log.school)
+            if sc then return sc end
+            if tonumber(entry.spell) == 0 and (entry.name == "Attack" or entry.name == "Melee" or entry.name == "自动攻击") then
+                return SchoolColor(1)
+            end
+        end
         if rank == 1 and activeTab == "damage" then return ui.Theme().charge end
         local pal = METER_PALETTE[activeTab] or METER_PALETTE.damage
         return pal[math.min(rank, #pal)]
@@ -1350,7 +1665,13 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
         if activeTab == "party" then
             local token = MeterClassToken(entry.class)
             local coords = token and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[token]
-            if coords then return "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES", coords end
+            if coords and not (coords[1] == 0 and coords[2] == 1 and coords[3] == 0 and coords[4] == 1) then
+                return "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES", coords
+            end
+            local cls = token and AZS_GEN and AZS_GEN.classByToken and AZS_GEN.classByToken[token]
+            if cls and cls.classIcon then
+                return "Interface\\Icons\\" .. cls.classIcon, nil
+            end
             return "Interface\\Icons\\Ability_Warrior_Cleave", nil
         end
         if entry.spell == 0 and entry.name == "Lifesteal" then
@@ -1366,33 +1687,50 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
             end
             if cached then return cached, nil end
         end
+        if activeTab == "taken" then
+            return "Interface\\Icons\\Ability_Warrior_DefensiveStance", nil
+        end
         return activeTab == "heal" and "Interface\\Icons\\Spell_Holy_Heal" or "Interface\\Icons\\Ability_Warrior_Cleave", nil
     end
 
     Update = function(editing, force)
         local wasEditing = lastEditing
         lastEditing = editing == true
-        if lastGripEdit ~= lastEditing then
-            lastGripEdit = lastEditing
-            grip:SetFrameStrata(lastEditing and "FULLSCREEN_DIALOG" or meter:GetFrameStrata())
-            grip:SetFrameLevel(lastEditing and 32 or (meter:GetFrameLevel() + 10))
+        local isEdit = AW.editing == true
+        if lastGripEdit ~= isEdit then
+            lastGripEdit = isEdit
+            grip:SetFrameStrata(isEdit and "FULLSCREEN_DIALOG" or meter:GetFrameStrata())
+            grip:SetFrameLevel(isEdit and 32 or (meter:GetFrameLevel() + 10))
         end
         local st = ui.State()
-        local shown = editing or (st and st.meter ~= false)
+        local meterEnabled = st and st.meter ~= false
+        if meterHudActive then tracker.SetActive(meterEnabled) end
+        local shown = editing or meterEnabled
         local becameShown = shown and not meter:IsShown()
         meter:SetShown(shown)
-        if not shown or collapsed then return end
+        if not shown or collapsed then
+            if flyout:IsShown() then flyout:Hide() end
+            return
+        end
 
         local now = GetTime()
         if not force and not becameShown and lastEditing == wasEditing and (now - lastMeterUpdate) < .25 then
             return
         end
         lastMeterUpdate = now
+        if meterEnabled and tracker.RefreshBossCache then tracker.RefreshBossCache() end
 
         local list, total, rate = QueryTab()
-        list = list or {}
-        if editing and #list == 0 then
-            list, total, rate = METER_PREVIEW, 11800000, 45050
+        list = list or EMPTY_METER
+        if (editing or AW.previewAll) and #list == 0 then
+            if activeTab == "taken" then
+                list, total, rate = PREVIEW_TAKEN, 89200, 396
+            elseif activeTab == "party" then
+                PREVIEW_PARTY[1].name = UnitName("player") or PREVIEW_PARTY[1].name
+                list, total, rate = PREVIEW_PARTY, 61700000, 234000
+            else
+                list, total, rate = METER_PREVIEW, 11800000, 45050
+            end
         else
             tracker.SyncRunState(activeTab, list, total)
         end
@@ -1419,16 +1757,35 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
             if entry then
                 local dmg = tonumber(entry.dmg) or 0
                 local dps = tonumber(entry.dps) or 0
-                local share = tonumber(entry.share) or 0
+                local share = EntrySharePct(entry, dmg, curTotal)
                 local col = RowColor(entry, rank)
-                local tex, coords = RowIcon(entry)
-                row.icon:SetTexture(tex)
-                if coords then
-                    row.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+                if activeTab == "party" and AZS_SetClassIcon then
+                    local token = MeterClassToken(entry.class)
+                    if token then
+                        row.icon:SetTexCoord(0, 1, 0, 1)
+                        AZS_SetClassIcon(row.icon, token)
+                    else
+                        local tex, coords = RowIcon(entry)
+                        row.icon:SetTexture(tex)
+                        if coords then
+                            row.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+                        else
+                            row.icon:SetTexCoord(.07, .93, .07, .93)
+                        end
+                    end
                 else
-                    row.icon:SetTexCoord(.07, .93, .07, .93)
+                    local tex, coords = RowIcon(entry)
+                    row.icon:SetTexture(tex)
+                    if coords then
+                        row.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+                    else
+                        row.icon:SetTexCoord(.07, .93, .07, .93)
+                    end
                 end
-                row.name:SetText(tostring(entry.name or ""))
+                local dispName = (entry.spell == 0 and entry.name == "Lifesteal")
+                    and ((AZS_L and AZS_L["Lifesteal"]) or L("Lifesteal", "吸血"))
+                    or tostring(entry.name or "")
+                row.name:SetText(dispName)
                 if activeTab == "party" then
                     row.name:SetTextColor(col[1], col[2], col[3])
                 else
@@ -1448,15 +1805,84 @@ local function BuildMeterPanel(ui, Skin, panelHeads)
         end
         for i = visibleRows + 1, METER_MAX_ROWS do rows[i]:Hide() end
 
-        local rateLabel = activeTab == "heal" and L("HPS ", "总秒疗 ") or L("DPS ", "总秒伤 ")
+        local rateLabel = activeTab == "heal" and L("HPS ", "总秒疗 ")
+            or (activeTab == "taken" and L("DTPS ", "总承秒 ") or L("DPS ", "总秒伤 "))
         footRate:SetText(rateLabel .. Compact(curRate))
         footTotal:SetText(L("Total ", "总计 ") .. Compact(curTotal))
+        if RefreshFlyout then RefreshFlyout() end
         if GameTooltip:IsShown() and GameTooltip:IsOwned(footHit) then
             ShowFooterTooltip(footHit)
         end
     end
 
-    return { frame = meter, update = Update, applyTheme = RefreshTabs, setActive = tracker.SetActive, refreshBossCache = tracker.RefreshBossCache }
+    local function SetMeterActive(active)
+        meterHudActive = active == true
+        local st = ui.State()
+        tracker.SetActive(meterHudActive and (st == nil or st.meter ~= false))
+    end
+
+    return { frame = meter, update = Update, applyTheme = RefreshTabs, setActive = SetMeterActive, refreshBossCache = tracker.RefreshBossCache }
+end
+
+-- Wire names, icon paths and localization keys from AzerothSurvivors/Tracker.lua.
+local trackerAffixes = {
+    Bolstering = { "Spell_Nature_Strength", "A slain enemy empowers the enemies near it." },
+    Sanguine = { "Spell_Shadow_LifeDrain", "A slain elite leaves a pool that heals enemies." },
+    Explosive = { "Spell_Fire_SelfDestruct", "Orbs appear; destroy them before they burst." },
+}
+
+local function BuildAffixStrip(frame)
+    local buttons, previous, height = {}, nil, 0
+    local function ShowTip(button)
+        local name = button.affix
+        local affix = trackerAffixes[name]
+        GameTooltip:SetOwner(button, "ANCHOR_LEFT")
+        GameTooltip:SetText(AZS_L and AZS_L[name] or name, 1, 1, 1)
+        if affix then
+            GameTooltip:AddLine(AZS_L and AZS_L[affix[2]] or affix[2], 1, .82, 0, true)
+        end
+        GameTooltip:Show()
+    end
+    local function HideTip(button)
+        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+    end
+    return function(raw)
+        if raw == previous then return height end
+        previous = raw
+        local count = 0
+        for name in raw:gmatch("[^,]+") do
+            name = name:match("^%s*(.-)%s*$")
+            if name ~= "" then
+                count = count + 1
+                local button = buttons[count]
+                if not button then
+                    button = CreateFrame("Frame", nil, frame)
+                    button:SetSize(22, 22)
+                    button:SetPoint("TOPLEFT", 10 + ((count - 1) % 7) * 26, -29 - math.floor((count - 1) / 7) * 26)
+                    local rim = button:CreateTexture(nil, "BACKGROUND")
+                    rim:SetAllPoints()
+                    rim:SetTexture(.48, .40, .29, 1)
+                    button.icon = button:CreateTexture(nil, "ARTWORK")
+                    button.icon:SetPoint("TOPLEFT", 1, -1)
+                    button.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+                    button.icon:SetTexCoord(.08, .92, .08, .92)
+                    button:EnableMouse(true)
+                    button:SetScript("OnEnter", ShowTip)
+                    button:SetScript("OnLeave", HideTip)
+                    button:SetScript("OnHide", HideTip)
+                    buttons[count] = button
+                end
+                local affix = trackerAffixes[name]
+                button.affix = name
+                button.icon:SetTexture("Interface\\Icons\\" .. (affix and affix[1] or "INV_Misc_QuestionMark"))
+                button:Show()
+                if GameTooltip:IsOwned(button) then ShowTip(button) end
+            end
+        end
+        for i = count + 1, #buttons do buttons[i]:Hide() end
+        height = math.ceil(count / 7) * 26
+        return height
+    end
 end
 
 function AW.CreateCombatPanels(ui)
@@ -1485,6 +1911,121 @@ function AW.CreateCombatPanels(ui)
         if width then label:SetWidth(width) end
         label:SetText(text)
         return label
+    end
+
+    local HORDE_PREVIEW_DATA = { ela = 12, ga = 2 }
+    local function BuildDensityBar(frame)
+        local bar = CreateFrame("Frame", nil, frame)
+        bar:SetHeight(30)
+        bar:SetPoint("TOPLEFT", frame, "TOPLEFT", 7, -28)
+        bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -7, -28)
+        bar:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        bar:SetBackdropColor(.035, .055, .085, .78)
+        Tint(bar, "SetBackdropBorderColor", "edge")
+        bar:EnableMouse(true)
+        bar:Hide()
+
+        local icon = Texture(bar, "icon-horde", "ARTWORK", 22, 22, true)
+        icon:ClearAllPoints()
+        icon:SetPoint("LEFT", bar, "LEFT", 4, 0)
+
+        local title = Text(bar, "GameFontHighlightSmall", "gold", true)
+        do
+            local tf = title:GetFont()
+            if tf then title:SetFont(tf, 10, "OUTLINE") end
+        end
+        title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 6, 1)
+        title:SetText(L("Mob Density", "怪物密度"))
+
+        local countText = Text(bar, "GameFontHighlightSmall", "cream", true)
+        do
+            local cf = countText:GetFont()
+            if cf then countText:SetFont(cf, 10, "OUTLINE") end
+        end
+        countText:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -5, -3)
+        countText:SetJustifyH("RIGHT")
+
+        local track = CreateFrame("Frame", nil, bar)
+        track:SetHeight(7)
+        track:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 6, 0)
+        track:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -5, 4)
+        local trackEdge = track:CreateTexture(nil, "BACKGROUND")
+        trackEdge:SetPoint("TOPLEFT", -1, 1)
+        trackEdge:SetPoint("BOTTOMRIGHT", 1, -1)
+        trackEdge:SetTexture(.28, .34, .42, .55)
+        local trackBg = track:CreateTexture(nil, "BORDER")
+        trackBg:SetAllPoints()
+        trackBg:SetTexture(.02, .03, .05, .95)
+
+        local fill = CreateFrame("StatusBar", nil, track)
+        fill:SetAllPoints(track)
+        fill:SetFrameLevel(track:GetFrameLevel() + 1)
+        fill:SetStatusBarTexture(ui.Media .. "shared\\fill-blade.blp")
+        fill:SetMinMaxValues(0, 1)
+        fill:SetValue(0)
+
+        bar:SetScript("OnEnter", function(self)
+            local d = self.runData
+            if not d then return end
+            local pct = (self.cap and self.cap > 0) and math.floor(((self.alive or 0) / self.cap) * 100 + .5) or 0
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:ClearLines()
+            GameTooltip:AddDoubleLine(L("Mob Density", "怪物密度"),
+                string.format("%d / %d (%d%%)", self.alive or 0, self.cap or 0, pct),
+                1, .84, .38, 1, 1, 1)
+            local el = tonumber(d.ela) or 0
+            if el > 0 then
+                GameTooltip:AddDoubleLine(L("Elites", "精英怪"), tostring(el), .80, .86, .92, 1, .82, .38)
+            end
+            local ga = tonumber(d.ga) or 0
+            if ga > 0 then
+                GameTooltip:AddDoubleLine(L("Awake guardians", "已苏醒守卫"), tostring(ga), .80, .86, .92, .42, .88, 1)
+            end
+            GameTooltip:Show()
+        end)
+        bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+        local lastY, lastAlive, lastCap
+        return function(runData, preview, topOffset)
+            if not runData then
+                if bar:IsShown() then bar:Hide() end
+                return 0
+            end
+            local cap = tonumber(runData.enm) or 0
+            local alive = math.min(cap, tonumber(runData.en) or 0)
+            local isPreview = cap <= 0 and preview == true
+            if isPreview then alive, cap = 164, 220 end
+            if cap <= 0 then
+                if bar:IsShown() then bar:Hide() end
+                return 0
+            end
+            local y = -28 - (topOffset or 0)
+            if lastY ~= y then
+                lastY = y
+                bar:ClearAllPoints()
+                bar:SetPoint("TOPLEFT", frame, "TOPLEFT", 7, y)
+                bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -7, y)
+            end
+            if not bar:IsShown() then bar:Show() end
+            bar.runData = isPreview and HORDE_PREVIEW_DATA or runData
+            if lastAlive ~= alive or lastCap ~= cap then
+                lastAlive, lastCap = alive, cap
+                bar.alive, bar.cap = alive, cap
+                local share = math.max(0, math.min(1, alive / cap))
+                local r = .95 + (.98 - .95) * share
+                local g = .78 + (.22 - .78) * share
+                local b = .24 + (.18 - .24) * share
+                countText:SetFormattedText("%d / %d", alive, cap)
+                countText:SetTextColor(r, g, b)
+                fill:SetValue(share)
+                fill:SetStatusBarColor(r, g, b)
+            end
+            return 34
+        end
     end
 
     local function List(frame, title, maximum, dot, alternate, icons)
@@ -1516,6 +2057,9 @@ function AW.CreateCombatPanels(ui)
         if alternate then
             header:SetScript("OnClick", function() alternate() end)
         end
+        local drawAffixes = dot == "tracker" and BuildAffixStrip(frame)
+        local drawDensity = dot == "tracker" and BuildDensityBar(frame)
+        local affixList, densityData, densityPreview, affixHeight = "", nil, false, 0
         local rows, closed, offset, count = {}, false, 0, 0
         local changed, data, tail
         local lastHeight, lastSummary, lastTitle, lastTrackerPad
@@ -1568,7 +2112,15 @@ function AW.CreateCombatPanels(ui)
         local function Draw()
             local marked = false
             local theme = ui.Theme()
+            local affixH = drawAffixes and drawAffixes(closed and "" or affixList) or 0
+            local densityH = drawDensity and drawDensity(not closed and densityData or nil, densityPreview, affixH) or 0
+            local heightAboveRows = affixH + densityH
             for i, row in ipairs(rows) do
+                if heightAboveRows ~= affixHeight then
+                    local y = -28 - heightAboveRows - (i - 1) * 19
+                    row:SetPoint("TOPLEFT", 7, y)
+                    row:SetPoint("TOPRIGHT", -7, y)
+                end
                 local entry = not closed and data[offset + i]
                 local shown = entry and true or false
                 if row.lastShown ~= shown then
@@ -1637,8 +2189,9 @@ function AW.CreateCombatPanels(ui)
                 end
             end
             local visible = closed and 0 or math.min(maximum, count)
-            local height = 28 + (alternate and maximum or visible) * 19 + (visible > 0 and 8 or 0)
-            if lastHeight ~= height then
+            affixHeight = heightAboveRows
+            local height = 28 + affixHeight + (alternate and maximum or visible) * 19 + ((visible > 0 or affixHeight > 0) and 8 or 0)
+            if lastHeight ~= height or frame:GetHeight() ~= height then
                 frame:SetHeight(height)
                 lastHeight = height
             end
@@ -1672,7 +2225,10 @@ function AW.CreateCombatPanels(ui)
                 Draw()
             end)
         end
-        return function(entries, caption, newTitle)
+        return function(entries, caption, newTitle, affixes, runData, allowDensityPreview)
+            affixList = affixes or ""
+            densityData = runData
+            densityPreview = allowDensityPreview == true
             data, changed, count = entries, caption, #entries
             if newTitle and newTitle ~= lastTitle then
                 titleText:SetText(newTitle)
@@ -1693,19 +2249,91 @@ function AW.CreateCombatPanels(ui)
     zone:SetPoint("LEFT", 14, 0)
     local time = Text(run, "GameFontHighlightLarge", "cream")
     time:SetPoint("RIGHT", -14, 0)
-    local progress = CreateFrame("StatusBar", nil, run)
-    progress:SetSize(162, 18)
-    progress:SetPoint("CENTER", well, "CENTER")
-    progress:SetStatusBarTexture(ui.Media .. "shared\\rift-fill.blp")
-    Tint(progress, "SetStatusBarColor", "charge")
-    progress:SetMinMaxValues(0, 100)
     local phaseLabel = CreateFrame("Frame", nil, run)
     phaseLabel:SetAllPoints(run)
-    phaseLabel:SetFrameLevel(progress:GetFrameLevel() + 1)
+    phaseLabel:SetFrameLevel(run:GetFrameLevel() + 2)
     local status = Text(phaseLabel, "GameFontHighlightSmall", "cream")
     status:SetPoint("CENTER")
+    status:SetWidth(156)
+    status:SetWordWrap(false)
+    status:SetJustifyH("CENTER")
     local face, size = status:GetFont()
     status:SetFont(face, size, "OUTLINE")
+
+    local endlessWaitMax = 0
+    -- Crop the beveled glass from the left and move the bevel cap with the leading edge.
+    local glass = Texture(run, "rift-glass", "ARTWORK", 163, 17)
+    local tip = Texture(run, "rift-glass", "ARTWORK", 5.5, 17)
+    glass:ClearAllPoints()
+    glass:SetPoint("LEFT", well, "LEFT", 5.5, 0)
+    tip:ClearAllPoints()
+    tip:SetPoint("LEFT", glass, "RIGHT")
+    tip:SetTexCoord(1 - 5.5 / 163, 1, 0, 1)
+    local RIFT_TINT_TEX = ui.Media .. "shared\\rift-glass-tint.blp"
+    local riftTinted, riftThemeId, riftMode = false, nil, nil
+    local function SetRiftTint(r, g, b, a)
+        local curThemeId = ui.Theme().id
+        if r then
+            if not riftTinted or riftThemeId ~= curThemeId then
+                glass:SetTexture(RIFT_TINT_TEX)
+                tip:SetTexture(RIFT_TINT_TEX)
+                riftTinted, riftThemeId = true, curThemeId
+            end
+            glass:SetVertexColor(r, g, b, a or 1)
+            tip:SetVertexColor(r, g, b, a or 1)
+        else
+            if riftTinted or riftThemeId ~= curThemeId then
+                local tex = ui.Media .. ui.Theme().path .. "rift-glass.blp"
+                glass:SetTexture(tex)
+                tip:SetTexture(tex)
+                riftTinted, riftThemeId = false, curThemeId
+            end
+            glass:SetVertexColor(1, 1, 1, 1)
+            tip:SetVertexColor(1, 1, 1, 1)
+        end
+    end
+    local function DrawRift(value)
+        local width = 163 * value / 100
+        glass:SetShown(width > 0)
+        tip:SetShown(width > 0)
+        if width <= 0 then return end
+        local cap = math.min(width / 2, 5.5)
+        glass:SetWidth(width - cap)
+        glass:SetTexCoord(0, math.max(5.5, width - cap) / 163, 0, 1)
+        tip:SetWidth(cap)
+    end
+    DrawRift(0)
+
+    local function EndlessBossName(schedule, data, liveBoss)
+        if liveBoss and AZS_UNITS then
+            for i = 1, #AZS_UNITS do
+                local u = AZS_UNITS[i]
+                if u and u.name and u.name ~= "" and (u.kind == "boss" or u.kind == "final") then
+                    return u.name
+                end
+            end
+        end
+        local serial = tonumber(data.nbc) or ((tonumber(data.bo) or 0) + 1)
+        if serial < 1 then return nil end
+        local n = #schedule
+        if n > 0 then
+            local idx = ((serial - 1) % n) + 1
+            local nm = schedule[idx] and schedule[idx].name
+            if nm and nm ~= "" then return nm end
+        end
+        local zKey = AZS_ZONE and AZS_ZONE.zone
+        if zKey and AZS_GEN and AZS_GEN.zones then
+            for i = 1, #AZS_GEN.zones do
+                local z = AZS_GEN.zones[i]
+                if z and z.key == zKey and z.bosses and #z.bosses > 0 then
+                    local idx = ((serial - 1) % #z.bosses) + 1
+                    local raw = z.bosses[idx] and z.bosses[idx].name
+                    if raw then return (AZS_L and AZS_L[raw]) or raw end
+                end
+            end
+        end
+        return nil
+    end
 
     local tracker = Group("tracker", L("Run tracker", "对局追踪器"), 200, 90, "TOPRIGHT", 0, -18, Minimap, "BOTTOMRIGHT")
     local drawTracker = List(tracker, "", 8, "tracker")
@@ -1721,7 +2349,7 @@ function AW.CreateCombatPanels(ui)
     local deployGrid = CreateFrame("Frame", nil, deployments)
     deployGrid:SetAllPoints(deployments)
     local deployButtons, deployDurations = {}, {}
-    local lastDeployOffsetY = 0
+    local lastDeployOffsetY, lastDeployZone = 0, nil
 
     local function DeployButton(index)
         local btn = deployButtons[index]
@@ -1800,7 +2428,7 @@ function AW.CreateCombatPanels(ui)
     end
 
     local statsPanel = BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
-    local meterPanel = BuildMeterPanel(ui, Skin, panelHeads)
+    local meterPanel = BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
 
     local lairRows, trackerRows, deployRows = {}, {}, {}
     local lairPool, trackerPool, deployPool = {}, {}, {}
@@ -1814,9 +2442,11 @@ function AW.CreateCombatPanels(ui)
         end
         return row
     end
-    local colors = { done = { .57, .85, .69 }, up = { 1, .68, .56 }, idle = { .69, .76, .79 }, key = { .53, .88, .95 }, affix = { .83, .72, 1 } }
+    local colors = { done = { .57, .85, .69 }, up = { 1, .68, .56 }, idle = { .69, .76, .79 }, key = { .53, .88, .95 } }
     local scheduleRun, campaignBossCount
     local lobbyMode
+    local parkour = nil
+    AW.parkourActive = false
     local modeNames = {
         campaign = L("Campaign", "战役"), standard = L("Campaign", "战役"),
         horde = L("Horde", "怪潮"), battleground = L("Battleground", "战团"),
@@ -1830,10 +2460,16 @@ function AW.CreateCombatPanels(ui)
             local state = AZS_Fields(msg)
             lobbyMode = type(state.mode) == "string" and state.mode ~= "" and state.mode or nil
         end)
-        tracker:RegisterEvent("PLAYER_LEAVING_WORLD")
-        tracker:SetScript("OnEvent", function() lobbyMode = nil end)
     end
+    tracker:RegisterEvent("PLAYER_LEAVING_WORLD")
+    tracker:SetScript("OnEvent", function()
+        lobbyMode = nil
+        parkour = nil
+        AW.parkourActive = false
+    end)
 
+    local ROMAN_TIERS = { "I", "II", "III", "IV", "V" }
+    local EMPTY_TABLE = {}
     local function RunHeading(zoneData, encore)
         local difficulty = zoneData.diff
         if type(difficulty) == "string" and difficulty ~= "" then
@@ -1842,7 +2478,7 @@ function AW.CreateCombatPanels(ui)
             end
         else
             local tier = tonumber(zoneData.dt or zoneData.heroic)
-            local ordinal = ({ "I", "II", "III", "IV", "V" })[tier]
+            local ordinal = ROMAN_TIERS[tier]
             difficulty = tier == 0 and L("Normal", "普通") or ordinal and L("Heroic ", "英雄 ") .. ordinal
         end
         local mode
@@ -1860,6 +2496,14 @@ function AW.CreateCombatPanels(ui)
     end
 
     local targetRift, shownRift = 0, 0
+    local function SetRiftProgress(mode, pct, snap)
+        targetRift = math.max(0, math.min(100, pct or 0))
+        if snap or riftMode ~= mode then
+            riftMode = mode
+            shownRift = targetRift
+            DrawRift(shownRift)
+        end
+    end
     local inCombatPhase, inEditMode = false, false
     local function ApplyPanelAlpha()
         local st = ui.State()
@@ -1880,22 +2524,22 @@ function AW.CreateCombatPanels(ui)
 
     local function Animate(delta)
         statsPanel.animate(delta)
-        if progress:IsShown() and shownRift ~= targetRift then
+        if shownRift ~= targetRift then
             if math.abs(shownRift - targetRift) < .1 then
                 shownRift = targetRift
             else
                 shownRift = shownRift + (targetRift - shownRift) * math.min(1, delta * 10)
             end
-            progress:SetValue(shownRift)
+            DrawRift(shownRift)
         end
         local st = ui.State()
         local autoFade = st and st.combatFadePanels == true and inCombatPhase and not inEditMode
         for i = 1, #fadePanels do
             local entry = fadePanels[i]
             local f = entry.frame
-            if f:IsShown() then
+            if autoFade and f:IsShown() then
                 local hovered = f:IsMouseOver() or (f.linkedChild and f.linkedChild:IsShown() and f.linkedChild:IsMouseOver())
-                local dst = (autoFade and not hovered) and .55 or 1
+                local dst = hovered and 1 or .55
                 if entry.alpha ~= dst then
                     if math.abs(entry.alpha - dst) < .004 then
                         entry.alpha = dst
@@ -1905,18 +2549,102 @@ function AW.CreateCombatPanels(ui)
                     f:SetAlpha(entry.alpha)
                 end
             elseif entry.alpha ~= 1 then
-                entry.alpha = 1
-                f:SetAlpha(1)
+                if f:IsShown() and math.abs(entry.alpha - 1) >= .004 then
+                    entry.alpha = entry.alpha + (1 - entry.alpha) * math.min(1, delta * 9)
+                else
+                    entry.alpha = 1
+                end
+                f:SetAlpha(entry.alpha)
             end
         end
     end
 
+    -- Passage.lua replaces AZS_PASSAGE even when "arrive" carries no floor.
+    -- Keep the announced destination separate until the move actually finishes.
+    local function TowerState()
+        local zoneData, settings = AZS_ZONE, AW.settings
+        if not settings or not zoneData or zoneData.zone ~= "torghast"
+            or tonumber(zoneData.hub) == 1 or not zoneData.run then return end
+        local state = settings.towerProgress
+        if not state or state.run ~= zoneData.run then
+            state = { run = zoneData.run }
+            settings.towerProgress = state
+        end
+        return state
+    end
+
+    local function OnTowerPassage(msg)
+        local state = TowerState()
+        if not state then return end
+        local fields = AZS_Fields and AZS_Fields(msg or "")
+        if not fields then return end
+        local floor = tonumber(fields.floor)
+        if floor and (floor < 1 or floor % 1 ~= 0) then floor = nil end
+        if fields.st == "enter" then
+            state.destination = floor or state.destination
+        elseif fields.st == "arrive" then
+            state.floor = floor or state.destination or state.floor
+            state.destination = nil
+        elseif fields.st == "retry" then
+            state.destination = nil
+        end
+    end
+
+    local function OnTowerEnd(msg)
+        local state = TowerState()
+        if not state then return end
+        local fields = AZS_Fields and AZS_Fields(msg or "")
+        local floor = fields and tonumber(fields.floor)
+        if floor and floor >= 1 and floor % 1 == 0 then state.floor = floor end
+        state.destination = nil
+    end
+
+    if AZS and AZS.On then
+        AZS.On("AZSPASSAGE", OnTowerPassage)
+        AZS.On("AZSEND", OnTowerEnd)
+        AZS.On("AZSPARKOUR", function(msg)
+            local f = AZS_Fields and AZS_Fields(msg or "")
+            local h, b = f and tonumber(f.height), f and tonumber(f.best)
+            if not h or not b then return end
+            parkour = { height = h, best = b }
+            AW.parkourActive = true
+        end)
+        AZS.On("AZSZONE", function()
+            parkour = nil
+            AW.parkourActive = false
+            lobbyMode = nil
+            if AW.settings and AW.settings.towerProgress and (not AZS_ZONE or AZS_ZONE.zone ~= "torghast") then
+                AW.settings.towerProgress = nil
+            end
+        end)
+    end
+
     local function RefreshRun(data, editing, keys, held)
+        if parkour then
+            endlessWaitMax = 0
+            local pb = math.max(parkour.best, tonumber(AZS_SETTINGS and AZS_SETTINGS.parkourBest) or 0)
+            zone:SetText(L("▲ Parkour", "▲ 跑酷高度"))
+            time:SetText(string.format("%.1f yd", parkour.height))
+            local maxH = math.max(1, pb > 0 and pb or parkour.best)
+            SetRiftTint(.20, .82, 1, .95)
+            SetRiftProgress("parkour", (math.max(0, parkour.height) / maxH) * 100)
+            status:SetText(string.format(L("Best %.1f · PB %.1f", "本局 %.1f · 最高 %.1f"), parkour.best, pb))
+            status:SetTextColor(.90, .96, 1)
+            well:Show()
+            run:SetShown(ui.State().runBar or editing or AW.previewAll)
+            if editing then
+                wipe(trackerRows)
+                drawTracker(trackerRows, nil, RunHeading(AZS_ZONE or EMPTY_TABLE, false), AZS_ZONE and AZS_ZONE.affixes, nil, false)
+            end
+            tracker:SetShown(editing)
+            if not editing then tracker:SetHeight(1) end
+            return
+        end
         local now = (AZS_GetRunTime and AZS_GetRunTime()) or tonumber(data.t) or 0
         local name = AZS_ZONE and (AZS_ZONE.zname or AZS_ZONE.zone)
         zone:SetText(type(name) == "string" and name ~= "" and name or L("Current run", "当前对局"))
         time:SetText(Clock(math.floor(now)))
-        local schedule = AZS_SCHEDULE or {}
+        local schedule = AZS_SCHEDULE or EMPTY_TABLE
         local liveBoss = data.nbs == "up"
         local due, total = false, #schedule
         for _, encounter in ipairs(schedule) do
@@ -1940,20 +2668,108 @@ function AW.CreateCombatPanels(ui)
             caption = L("Boss active", "首领在场")
         elseif charge then
             rift = math.max(0, math.min(100, rift))
-            targetRift = rift
             caption = string.format(L("Rift %d%%", "裂隙进度 %d%%"), math.floor(rift))
         elseif wait and data.nbs ~= "none" then
             caption = L("Next boss  ", "下一首领  ") .. Clock(wait)
         end
-        status:SetText(caption or "")
-        status:SetTextColor(unpack(liveBoss and colors.up or (charge and ui.Theme().cream or ui.Theme().gold)))
-        well:SetShown(caption ~= nil)
-        progress:SetShown(charge and true or false)
-        if not charge then shownRift = 0 end
-        run:SetShown(ui.State().runBar or editing)
+        local isTower = AZS_ZONE and AZS_ZONE.zone == "torghast"
+        local endlessBossName = encore and EndlessBossName(schedule, data, liveBoss) or nil
+        local showEndlessBar = ui.State().endlessBar ~= false and (encore or isTower or AW.previewAll)
+        if showEndlessBar then
+            local effNow = (AW.previewAll and not encore and not isTower) and 1122 or now
+
+            if isTower then
+                endlessWaitMax = 0
+                local state = TowerState()
+                local floorNum = state and state.floor
+                zone:SetText(floorNum and string.format(L("Tower F%d", "爬塔 · F%d"), floorNum)
+                    or L("Tower", "爬塔"))
+                if charge then
+                    SetRiftTint(nil)
+                    SetRiftProgress("rift", rift)
+                else
+                    SetRiftProgress("none", 0, true)
+                end
+                if caption then
+                    status:SetText(caption)
+                    status:SetTextColor(unpack(liveBoss and colors.up or (charge and ui.Theme().cream or ui.Theme().gold)))
+                    well:Show()
+                else
+                    status:SetText(floorNum and string.format(L("Floor %d", "第 %d 层"), floorNum)
+                        or L("Awaiting floor", "等待层数"))
+                    status:SetTextColor(1, .86, .48)
+                    well:Show()
+                end
+            else
+                zone:SetText("∞ " .. (type(name) == "string" and name ~= "" and name or L("Endless", "无尽返场")))
+                time:SetText(Clock(math.floor(effNow)))
+                local effWait = wait or (AW.previewAll and not encore and 18 or nil)
+                local previewName = (AW.previewAll and not encore) and (schedule[1] and schedule[1].name or L("Next boss", "下一首领")) or nil
+                local curBossName = endlessBossName or previewName
+                well:Show()
+                if liveBoss then
+                    endlessWaitMax = 0
+                    SetRiftTint(.95, .26, .34, .95)
+                    SetRiftProgress("endless_boss", 100, true)
+                    status:SetText(curBossName or L("Boss active", "首领在场"))
+                    status:SetTextColor(1, .88, .84)
+                elseif effWait then
+                    if endlessWaitMax <= 0 or effWait > endlessWaitMax then
+                        endlessWaitMax = math.max(10, effWait)
+                    end
+                    local urgent = effWait <= 10
+                    if urgent then
+                        SetRiftTint(1, .36, .42, .96)
+                        status:SetTextColor(1, .90, .82)
+                    else
+                        SetRiftTint(.66, .44, 1, .94)
+                        status:SetTextColor(.94, .92, 1)
+                    end
+                    SetRiftProgress("endless_wait", (math.max(0, effWait) / endlessWaitMax) * 100)
+                    status:SetText(curBossName and (curBossName .. " " .. Clock(effWait)) or (L("Next boss ", "下波首领 ") .. Clock(effWait)))
+                else
+                    endlessWaitMax = 0
+                    SetRiftTint(.62, .40, 1, .70)
+                    SetRiftProgress("endless_idle", 100, true)
+                    status:SetText(curBossName or L("Endless", "无尽模式"))
+                    status:SetTextColor(.92, .86, 1)
+                end
+            end
+        else
+            endlessWaitMax = 0
+            if charge then
+                SetRiftTint(nil)
+                SetRiftProgress("rift", rift)
+            else
+                SetRiftProgress("none", 0, true)
+            end
+            status:SetText(caption or "")
+            status:SetTextColor(unpack(liveBoss and colors.up or (charge and ui.Theme().cream or ui.Theme().gold)))
+            well:SetShown(caption ~= nil)
+        end
+        run:SetShown(ui.State().runBar or editing or AW.previewAll)
 
         wipe(trackerRows)
         local used = 0
+        local targetTime = tonumber(data.target) or 0
+        if targetTime > 0 then
+            local overdue = now >= targetTime
+            used = used + 1
+            local row = PoolRow(trackerPool, used)
+            row.name, row.value = L("Target time", "目标时间"), Clock(targetTime)
+            row.dot, row.color, row.active = overdue and "!" or "◆", overdue and colors.up or ui.Theme().gold, overdue
+            trackerRows[used] = row
+        end
+        local hunted, huntGoal = string.match(tostring(data.hunt or ""), "^(%d+),(%d+)$")
+        hunted, huntGoal = tonumber(hunted), tonumber(huntGoal)
+        if hunted and huntGoal and huntGoal > 0 then
+            local done = hunted >= huntGoal
+            used = used + 1
+            local row = PoolRow(trackerPool, used)
+            row.name, row.value = L("Minibosses", "小首领"), string.format("%d/%d", hunted, huntGoal)
+            row.dot, row.color, row.active = done and "✓" or "◆", done and colors.done or colors.key, not done
+            trackerRows[used] = row
+        end
         for index, key in ipairs(keys) do
             used = used + 1
             local keyName = key.name or L("Dungeon key boss", "地牢钥匙首领")
@@ -1969,34 +2785,6 @@ function AW.CreateCombatPanels(ui)
             row.name, row.value, row.dot, row.color = L("Dungeon keys held", "已取得钥匙"), tostring(held), "✓", colors.done
             trackerRows[used] = row
         end
-        local targetTime = tonumber(data.target)
-        if targetTime and targetTime > 0 then
-            local overdue = now >= targetTime
-            used = used + 1
-            local row = PoolRow(trackerPool, used)
-            row.name, row.value = L("Target time", "目标时间"), Clock(targetTime)
-            row.dot, row.color = overdue and "!" or "◇", overdue and colors.up or colors.idle
-            trackerRows[used] = row
-        end
-        local hunted, goal = tostring(data.hunt or ""):match("^(%d+),(%d+)$")
-        if goal and tonumber(goal) > 0 then
-            local complete = tonumber(hunted) >= tonumber(goal)
-            used = used + 1
-            local row = PoolRow(trackerPool, used)
-            row.name, row.value = L("Minibosses", "小首领"), hunted .. "/" .. goal
-            row.dot, row.color = complete and "✓" or "◇", complete and colors.done or colors.idle
-            trackerRows[used] = row
-        end
-        for affix in string.gmatch((AZS_ZONE and AZS_ZONE.affixes) or "", "[^,]+") do
-            affix = affix:match("^%s*(.-)%s*$")
-            if affix ~= "" then
-                used = used + 1
-                local row = PoolRow(trackerPool, used)
-                row.name, row.value, row.dot, row.color = AZS_L and AZS_L[affix] or affix, L("Affix", "词缀"), "◇", colors.affix
-                trackerRows[used] = row
-            end
-        end
-
         local bodyStart = used
         local showEndless = encore and (data.nbs == "up" or data.nbs == "unknown")
         if showEndless then
@@ -2008,7 +2796,7 @@ function AW.CreateCombatPanels(ui)
             local stage = data.nbs == "up" and L("Active", "在场") or (wait and Clock(wait) or L("Pending", "待出场"))
             used = used + 1
             local row = PoolRow(trackerPool, used)
-            row.name = L("Endless boss", "无尽首领")
+            row.name = endlessBossName or L("Endless boss", "无尽首领")
             row.value = detail and (detail .. " · " .. stage) or stage
             row.dot, row.color, row.active, row.valueWidth = "◆", liveBoss and colors.up or ui.Theme().gold, liveBoss, 108
             trackerRows[used] = row
@@ -2040,13 +2828,18 @@ function AW.CreateCombatPanels(ui)
             trackerRows[used] = row
         end
 
-        drawTracker(trackerRows, nil, RunHeading(AZS_ZONE or {}, encore))
+        drawTracker(trackerRows, nil, RunHeading(AZS_ZONE or EMPTY_TABLE, encore), AZS_ZONE and AZS_ZONE.affixes, data, editing or AW.previewAll == true)
         local showTracker = ui.State().tracker or editing
         tracker:SetShown(showTracker)
         if not showTracker then tracker:SetHeight(1) end
     end
 
     local function RefreshDeployments(now, editing)
+        local zTok = AZS_ZONE_UPDATED or (AZS_ZONE and AZS_ZONE.run)
+        if zTok ~= lastDeployZone then
+            lastDeployZone = zTok
+            wipe(deployDurations)
+        end
         wipe(deployRows)
         local used = 0
         if AZS_GetSummonGroups and (not AZS_ZONE_UPDATED or (AZS_PETS_UPDATED or 0) >= AZS_ZONE_UPDATED) then
@@ -2100,13 +2893,17 @@ function AW.CreateCombatPanels(ui)
             return
         end
 
-        -- Auto-shift down 15px when Bloodrage / Seal Fate bar is visible below player health (unless custom-placed)
+        -- Auto-shift down when resource bar(s) are visible below player health (unless custom-placed)
         local st = ui.State()
         local hasCustomPos = st and st.positions and st.positions.deploy ~= nil
-        local hasRes = ui.Player and ((ui.Player.rage and ui.Player.rage:IsShown())
+        local stackN = ui.Player and tonumber(ui.Player.resStackCount) or 0
+        if stackN == 0 and ui.Player and ((ui.Player.rage and ui.Player.rage:IsShown())
             or (ui.Player.combo and ui.Player.combo:IsShown())
-            or (ui.Player.chi and ui.Player.chi:IsShown()))
-        local offsetY = (not hasCustomPos and hasRes) and -15 or 0
+            or (ui.Player.shards and ui.Player.shards:IsShown())
+            or (ui.Player.chi and ui.Player.chi:IsShown())) then
+            stackN = 1
+        end
+        local offsetY = (not hasCustomPos and stackN > 0) and (-2 - 13 * stackN) or 0
         if lastDeployOffsetY ~= offsetY then
             lastDeployOffsetY = offsetY
             deployGrid:ClearAllPoints()
@@ -2244,7 +3041,6 @@ function AW.CreateCombatPanels(ui)
             RefreshLairs(data, now, editing)
             RefreshDeployments(now, editing)
             statsPanel.update(data, editing)
-            if meterPanel.refreshBossCache then meterPanel.refreshBossCache() end
             meterPanel.update(editing)
         end,
     }

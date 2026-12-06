@@ -43,7 +43,7 @@ end
 
 local fixed = {
     gold = { .86, .92, .98 }, cream = { .96, .98, 1 },
-    blue = { .24, .65, .96 }, ember = { .95, .28, .33 },
+    blue = { .24, .65, .96 },
 }
 
 local art, colors = {}, {}
@@ -61,11 +61,11 @@ AW.currentTheme = themes.brass
 
 local function Tint(region, setter, role, slate)
     if slate then
-        region[setter](region, unpack(fixed[role]))
+        region[setter](region, unpack(fixed[role] or fixed.cream))
         return
     end
     colors[#colors + 1] = { region, setter, role }
-    region[setter](region, unpack(AW.currentTheme[role]))
+    region[setter](region, unpack(AW.currentTheme[role] or AW.currentTheme.cream))
 end
 
 local function Texture(parent, name, layer, width, height, shared)
@@ -146,11 +146,19 @@ end
 local COMPACT_TIERS = {
     { 1e33, "Dc" }, { 1e30, "No" }, { 1e27, "Oc" }, { 1e24, "Sp" },
     { 1e21, "Sx" }, { 1e18, "Qi" }, { 1e15, "Qa" }, { 1e12, "T" },
-    { 1e9,  "B"  }, { 1e6,  "m"  }, { 1e3,  "k"  },
+    { 1e9,  "B"  }, { 1e6,  "M"  }, { 1e3,  "k"  },
 }
-local function Compact(value)
+local function Compact(value, raw)
+    if raw ~= nil and raw ~= "" and AZS and AZS.CombatAmount then
+        local out = AZS.CombatAmount(raw)
+        if out and out ~= "" and out ~= "–" then return out end
+    end
     value = tonumber(value) or 0
     local absVal = math.abs(value)
+    if absVal >= 10000 and AZS and AZS.CombatAmount then
+        local out = AZS.CombatAmount(value)
+        if out and out ~= "" and out ~= "–" then return out end
+    end
     if absVal < 10000 then
         return string.format("%.0f", value >= 0 and math.floor(value) or math.ceil(value))
     end
@@ -171,50 +179,13 @@ local function ShadeHealth(bar)
     Tint(shade, "SetVertexColor", "healthShade")
 end
 
-local function StatusBar(parent, width, height, tint, themed, withTrail)
+local function StatusBar(parent, width, height, tint, themed)
     local bar = CreateFrame("StatusBar", nil, parent)
     bar:SetSize(width, height)
     bar:SetStatusBarTexture(MEDIA .. "shared\\slate-health.blp")
     Tint(bar, "SetStatusBarColor", tint, not themed)
     bar:SetMinMaxValues(0, 1)
-    if withTrail then
-        local chrome = CreateFrame("Frame", nil, parent)
-        chrome:SetPoint("TOPLEFT", bar, "TOPLEFT", -1, 1)
-        chrome:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 1, -1)
-        chrome:SetFrameLevel(math.max(0, parent:GetFrameLevel() + 1))
-
-        local shadow = chrome:CreateTexture(nil, "BACKGROUND")
-        shadow:SetPoint("TOPLEFT", -2, 1)
-        shadow:SetPoint("BOTTOMRIGHT", 2, -3)
-        shadow:SetTexture(0, 0, 0, .62)
-
-        local rim = chrome:CreateTexture(nil, "BORDER")
-        rim:SetAllPoints(chrome)
-        rim:SetTexture(1, 1, 1, .82)
-        Tint(rim, "SetVertexColor", "edge")
-
-        local topShine = chrome:CreateTexture(nil, "ARTWORK")
-        topShine:SetPoint("TOPLEFT", 1, 0)
-        topShine:SetPoint("TOPRIGHT", -1, 0)
-        topShine:SetHeight(1)
-        topShine:SetTexture(1, 1, 1, .45)
-        Tint(topShine, "SetVertexColor", "gold")
-
-        local trail = CreateFrame("StatusBar", nil, parent)
-        trail:SetAllPoints(bar)
-        trail:SetFrameLevel(chrome:GetFrameLevel() + 1)
-        bar:SetFrameLevel(trail:GetFrameLevel() + 1)
-        Texture(trail, "slate-track", "BACKGROUND", 1, 1):SetAllPoints()
-        trail:SetStatusBarTexture(MEDIA .. "shared\\slate-health.blp")
-        trail:SetStatusBarColor(1, .88, .72, .56)
-        trail:SetMinMaxValues(0, 1)
-        trail:SetValue(1)
-        bar.trail = trail
-        bar.chrome = chrome
-        bar.shownValue, bar.targetValue, bar.trailValue = 1, 1, 1
-    else
-        Texture(bar, "slate-track", "BACKGROUND", 1, 1):SetAllPoints()
-    end
+    Texture(bar, "slate-track", "BACKGROUND", 1, 1):SetAllPoints()
     ShadeHealth(bar)
     return bar
 end
@@ -222,21 +193,25 @@ end
 local function SmoothBar(bar, delta)
     local targetVal = bar.targetValue or 0
     local shown = bar.shownValue or targetVal
-    if math.abs(shown - targetVal) < .002 then
-        shown = targetVal
-    else
-        shown = shown + (targetVal - shown) * math.min(1, delta * 18)
+    if shown ~= targetVal then
+        if math.abs(shown - targetVal) < .002 then
+            shown = targetVal
+        else
+            shown = shown + (targetVal - shown) * math.min(1, delta * 18)
+        end
+        bar.shownValue = shown
+        bar:SetValue(shown)
     end
-    bar.shownValue = shown
-    bar:SetValue(shown)
     local trail = bar.trailValue or shown
-    if trail < shown or trail - shown < .002 then
-        trail = shown
-    else
-        trail = trail - (trail - shown) * math.min(1, delta * 4.5)
+    if trail ~= shown then
+        if trail < shown or trail - shown < .002 then
+            trail = shown
+        else
+            trail = trail - (trail - shown) * math.min(1, delta * 4.5)
+        end
+        bar.trailValue = trail
+        bar.trail:SetValue(trail)
     end
-    bar.trailValue = trail
-    bar.trail:SetValue(trail)
 end
 
 local function ApplyThemeArt(id)
@@ -267,7 +242,6 @@ AW.Picture = Picture
 AW.Rotate = Rotate
 AW.Text = Text
 AW.Compact = Compact
-AW.ShadeHealth = ShadeHealth
 AW.StatusBar = StatusBar
 AW.SmoothBar = SmoothBar
 AW.ApplyThemeArt = ApplyThemeArt

@@ -116,6 +116,25 @@ function AW.CreateChatDock(ui)
         skin:SetShown(currentAlpha > .005)
     end
 
+    local chatSlots = {}
+    local function GetChatSlot(i)
+        local s = chatSlots[i]
+        if s then return s end
+        local name = "ChatFrame" .. i
+        local pane = _G[name]
+        if not pane then return nil end
+        s = {
+            pane = pane,
+            up = pane.GetUpButton and pane:GetUpButton() or _G[name .. "ButtonFrameUpButton"] or _G[name .. "UpButton"],
+            down = pane.GetDownButton and pane:GetDownButton() or _G[name .. "ButtonFrameDownButton"] or _G[name .. "DownButton"],
+            bottom = pane.GetToBottomButton and pane:GetToBottomButton() or _G[name .. "ButtonFrameBottomButton"]
+                or _G[name .. "BottomButton"] or pane.ScrollToBottomButton,
+            input = pane.editBox or _G[name .. "EditBox"] or (i == 1 and ChatFrameEditBox),
+        }
+        chatSlots[i] = s
+        return s
+    end
+
     local function Update(active, now, editing)
         if not active or not ChatFrame1 then
             for region, points in pairs(managed) do Restore(region, points) end
@@ -135,15 +154,14 @@ function AW.CreateChatDock(ui)
         Pin(ChatFrameMenuButton, present, "CENTER", 0, 0, nil, nil, nil, menu)
         rail:Show()
         for i = 1, (NUM_CHAT_WINDOWS or 1) do
-            local name = "ChatFrame" .. i
-            local pane = _G[name]
+            local s = GetChatSlot(i)
+            local pane = s and s.pane
             if pane and (i == 1 or pane.isDocked == true or pane.isDocked == 1) then
                 Pin(pane, present, "TOPLEFT", 8, -25, "BOTTOMRIGHT", -10, 34, skin)
-                ui.Mask(pane.GetUpButton and pane:GetUpButton() or _G[name .. "ButtonFrameUpButton"] or _G[name .. "UpButton"])
-                ui.Mask(pane.GetDownButton and pane:GetDownButton() or _G[name .. "ButtonFrameDownButton"] or _G[name .. "DownButton"])
-                ui.Mask(pane.GetToBottomButton and pane:GetToBottomButton() or _G[name .. "ButtonFrameBottomButton"]
-                    or _G[name .. "BottomButton"] or pane.ScrollToBottomButton)
-                local input = pane.editBox or _G[name .. "EditBox"] or (i == 1 and ChatFrameEditBox)
+                ui.Mask(s.up)
+                ui.Mask(s.down)
+                ui.Mask(s.bottom)
+                local input = s.input
                 if input then
                     Pin(input, present, "BOTTOMLEFT", 10, 3, "BOTTOMRIGHT", -10, 3, skin)
                     inputHome[input] = inputHome[input] or { height = input:GetHeight(), insets = { input:GetTextInsets() } }

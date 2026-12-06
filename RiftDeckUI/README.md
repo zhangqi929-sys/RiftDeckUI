@@ -1,11 +1,11 @@
-# RiftDeck UI (v1.4.1)
+# RiftDeck UI (v1.5.0)
 
 RiftDeck UI is a combat HUD for **Azeroth Survivors Reborn** (WoW 3.3.5a client, `## Interface: 30300`). It supports English and Simplified Chinese (`enUS` / `zhCN`) automatically following the game's language setting.
 
 ## Install
 
 - **In-game AddOns window**: Search and install **RiftDeck UI** once listed in the community catalog.
-- **Manual install**: Extract the `RiftDeckUI` folder into `Interface/AddOns/` (so `Interface/AddOns/RiftDeckUI/RiftDeckUI.toc` exists). Keep the bundled `AzerothSurvivorsAPI` addon enabled, then `/reload` or restart the game and enter a run to see the HUD.
+- **Manual install**: Extract the `RiftDeckUI` folder into `Interface/AddOns/` (so `Interface/AddOns/RiftDeckUI/RiftDeckUI.toc` exists). Keep the bundled `AzerothSurvivorsAPI` addon enabled, then restart the game (a full restart is required when new `.lua`/`.blp` files are added) and enter a run to see the HUD.
 
 ## Themes
 
@@ -17,19 +17,24 @@ Use `/riftdeck theme <id>` or open `/riftdeck` to switch between the four themes
 
 ## Highlights
 
+- **v1.5.0 Tactical Expansion, 0.8.13 Parity & Engine Optimization**:
+  - **Landscape Hybrid Settings Console (`840×420`)**: Rebuilt `/riftdeck` into a compact widescreen 5-tab console with persistent header quick actions (`HUD On/Off`, `Preview All`, `Unlock Frames`), gamepad navigation (`AZS_PAD`), and `Esc` support for modals and preview controls.
+  - **Upgraded Edit Mode & Full-State Preview**: Movable floating Lock Dock (`Lock Frames`, `Preview All`, `Snap`) parked clear of boss bars, translucent cyan frame outlines with auto-flipping name pills, suppressed orphan movers for disabled modules, combat-safe drag guards, and one-click full-state preview.
+  - **3D World-Space & Tactical Edge Relay Pins (`Modules/WorldPins.lua`)**: Offscreen prism-arrow edge relays seamlessly hand off to zero-lag 3D overhead markers onscreen, with 7 per-type toggles: `Downed Allies` (with crystal revive ring), `Active Bosses`, `Lair Guardians`, `Treasure Caches` (normal caches automatically desaturate when gold is insufficient and light up once affordable; boss/cursed chests stay full-color), `High-Value Ground Loot` (`AZS_BAGS` upgrade/set/starred sacks, edge-only), `Wing Portals` (`AZSGATE`, edge-only and auto-hidden for Endless floors), and `Teammate Pings`.
+  - **Themed Goblin Treasury & Boss Watch (`Modules/BossWatch.lua`)**: Integrated Forged/Blade Goblin Treasury countdown bar (`AZSVAULT`) with custom crest directly into Boss Watch (masking native `AZSVaultTimer`), plus clickable `+N` guardian expansion and zero-GC pooled updates.
+  - **Combat Meter 2.0, Mob Density & Beveled Run Bar (`CombatPanels.lua`)**: Added 5th `Taken` (`AZS_TAKEN`) tab and inward side-flyout teammate skill breakdown in `Party` tab; embedded a full **Mob Density** (`AZS_RUN.en / AZS_RUN.enm`) bar with icon, amber-to-crimson fill, and elite/guardian tooltip inside the Run Tracker; unified Endless countdown, Torghast floor readout, and Parkour height onto the beveled-glass Run bar.
+  - **Co-op Voice HUD & Host Peer Latency (`Modules/UnitFrames.lua`)**: Docked themed voice controls above the player portrait (replacing native `AZSVoiceBar`), live speaking/mute badges on player & party portraits, Host per-guest `Direct/Relay ms` latency readouts, and right-click kick pass-through.
+  - **Meta Spoils Vault (`Modules/MetaSpoils.lua`)**: Movable floating rift-crystal vault button + 15-slot paginated icon grid tracking permanent gear drops (`AZSLOOT`/`AZSBAGS`/`AZSENDLOOT`), custom layered equipment tooltips, 8 holiday currencies, victory chests, and run achievements.
+  - **Optional Themed Combat Text (`Modules/CombatText.lua`)**: Off by default; switchable `Diablo Crystal Burst` (1.5× large crit amber pop + 8yd AoE clustering), `Arcade Fountain`, and `Zero-Clutter Dual Wings`.
+  - **Azeroth Survivors Reborn 0.8.13 Compatibility & Performance**: Fixed `<33 FPS` combat text double-stepping, cached 3.3.5a nameplate children & roster versions, eliminated per-frame `FreeEdge` closures and 45° arrow UV bleed, added steady-state animation guards across all modules, and cleaned up dead BLP2 assets.
 - **v1.4.1 Visual & Layout Polish**:
   - **Clean vector HUD frames**: Rebuilt Forged & Blade boss/guardian/unit health bar frames with transparent vector BLP2 artwork, dynamic resource-bar auto-hiding, enlarged readable unit typography, and tight boss-to-guardian spacing.
-  - **Hi-res 3-layer crystal dash charge arcs**: Upgraded mount/dash ring charge arcs to a `5×5` (`204×204`/tile) 3-layer crystal prism stack (beveled body + pure-white specular ridge + tight outer halo + circular spark orb) with widened 12/6 o'clock gap and uncluttered `2/2` pill badge.
-  - **Recalibrated default layout & 100% scale baseline**: Baked updated default HUD positions, `283×193` damage meter dimensions, and `100%` scale baselines (with seamless one-time migration for existing `v1.4.0` profiles).
+  - **Hi-res 3-layer crystal dash charge arcs**: Upgraded mount/dash ring charge arcs to a `5×5` (`204×204`/tile) 3-layer crystal prism stack with widened 12/6 o'clock gap and uncluttered `2/2` pill badge.
+  - **Recalibrated default layout & 100% scale baseline**: Baked updated default HUD positions, `283×193` damage meter dimensions, and `100%` scale baselines.
 - **v1.4.0 Tactical Upgrade**:
-  - **Downed teammate compass**: Compact directional arrow + live distance badge (`64×22`) mounted beside downed party frames, with automatic screen-edge flip and minimap-offset (`Far`) fallback.
-  - **Themed revive progress bar**: Replaces the built-in self-down / ally-revive progress bar with an animated, movable dark-slate frame (toggleable in Display settings).
-  - **21:9 ultrawide edge-hugging & global HUD scale**: Side panels (`Stats`, `Party`, `Chat`, `Shortcuts`, `Tracker`, `Lairs`, `Meter`) automatically snap to left/right screen edges on `> 1.85` aspect-ratio monitors while keeping combat units centered; global `70%–140%` HUD scale slider scales everything proportionally except the settings window.
-  - **Layout presets & profile sharing**: Built-in `Default` / `Compact` / `21:9` presets plus safe checksum-verified `RD1|...` profile string export/import.
-  - **Compatibility & 10Hz GC cleanup**: Official `AZS_SetHudShown("localClock", false)` clock handoff, automatic `AZSWatchBar` replay bar avoidance, and zero-allocation pooled 10Hz refresh loops.
-- **Azeroth Survivors Reborn 0.8.5 ready**: Goblin Treasury (`AZSVaultTimer`) dynamic anchoring, CPU hot-path optimization for `AddonCost.lua`, large-number compact formatting up to `1e33` (`Dc`), and 32-bit XP tooltip overflow fix.
+  - **Downed teammate compass & themed revive bar**: Compact directional arrow + distance badge beside downed party frames and animated dark-slate revive progress bar.
+  - **21:9 ultrawide edge-hugging, global HUD scale & profile sharing**: Automatic side-panel edge snapping on `> 1.85` aspect monitors, `70%–140%` global HUD scale, `Default` / `Compact` / `21:9` presets, and checksum-verified `RD1|...` profile string export/import.
 - **10-player party & raid frames**: Compact group bars with circular sculpted portrait rings, leader crown, debuff alerts, absorption shields, and downed-ally revive progress.
-- **Combat panels & meters**: 4-tab combat meter (`Damage` / `Boss` / `Heal` / `Party`), real-time character stats panel, boss/guardian bars, active deployments, and lair timers.
 - **Slash commands**: `/riftdeck`, `/riftdeck edit`, `/riftdeck reset`, `/riftdeck theme <id>`, `/riftdeck on`, `/riftdeck off`.
 
 ## License

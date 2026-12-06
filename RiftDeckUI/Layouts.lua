@@ -23,8 +23,8 @@ AW.deckLayouts = {
         width = 916,
         height = 172,
         spells = Slots(62, 6, 10, -56, -2, { { 0, 0, 63, 6 } }),
-        gear = Slots(40, 2, 8, 240, 0, { { 0, 0, 40.5, 5 } }),
-        wallet = { x = -12, y = 51, w = 326, h = 26, inset = 5, text = 18, icon = 15 },
+        gear = Slots(44, 2, 8, 247, 0, { { 0, 0, 45, 5 } }),
+        wallet = { x = -12, y = 51, w = 326, h = 26, inset = 5, text = 16, icon = 15 },
         xp = { x = 24, y = -52, w = 556, h = 24, track = 460, levelX = -251, valueX = 252 },
         dash = { x = -298, y = -2, w = 84, h = 84, icon = 60, ring = 86, labelY = -46 },
     },
@@ -32,17 +32,17 @@ AW.deckLayouts = {
     brass = {
         height = 244,
         spells = Slots(62, 6, 10, 0, -6, { { 0, 0, 70, 6 } }),
-        gear = Slots(40, 2, 8, 0, 59, { { 0, 0, 46, 5 } }),
-        wallet = { x = 0, y = -63, w = 354, h = 26, inset = 6, text = 18, icon = 15 },
+        gear = Slots(48, 2, 8, 0, 61, { { 0, 0, 52, 5 } }),
+        wallet = { x = 0, y = -63, w = 354, h = 26, inset = 6, text = 16, icon = 15 },
         xp = { x = -302, y = -8, w = 114, h = 114, diameter = 104, levelY = 5, valueY = -18, levelFont = 22, valueFont = 14 },
-        dash = { x = 302, y = -8, w = 104, h = 104, icon = 74, ring = 106, labelY = -56 },
+        dash = { x = 302, y = -8, w = 114, h = 114, icon = 91, ring = 106, labelY = -59 },
     },
     -- Voidwing Covenant (暗影裂隙 · AI 厚涂黑曜魔翼 + 拱冠嵌合)
     dusk = {
         height = 244,
         spells = Slots(62, 6, 10, 0, -2, { { -186, 0, 68, 3 }, { 186, 0, 68, 3 } }),
-        gear = Slots(40, 2, 8, 0, -68, { { 0, 0, 45, 5 } }),
-        wallet = { x = 0, y = -106, w = 256, h = 25, inset = 5, text = 17, icon = 14 },
+        gear = Slots(45, 2, 8, 0, -68, { { 0, 0, 48, 5 } }),
+        wallet = { x = 0, y = -106, w = 316, h = 25, inset = 5, text = 15, icon = 14 },
         xp = { x = 0, y = -2, w = 108, h = 108, diameter = 98, levelY = 5, valueY = -17, levelFont = 22, valueFont = 14 },
         dash = { x = 0, y = 60, w = 54, h = 54, icon = 38, ring = 122, labelY = -24, arcY = -62, arcStart = 21, arcSpan = 62 },
     },
@@ -50,8 +50,8 @@ AW.deckLayouts = {
     jade = {
         height = 176,
         spells = Slots(62, 6, 10, 6, 4, { { 0, 0, 64, 6 } }),
-        gear = Slots(40, 2, 8, -268, 0, { { 0, 22, 42, 3 }, { 0, -22, 42, 2 } }),
-        wallet = { x = 6, y = 55, w = 322, h = 26, inset = 5, text = 18, icon = 15 },
+        gear = Slots(45, 2, 8, -268, 0, { { 0, 24, 46, 3 }, { 0, -24, 46, 2 } }),
+        wallet = { x = 6, y = 55, w = 322, h = 26, inset = 5, text = 16, icon = 15 },
         xp = { x = 6, y = -46, w = 382, h = 24, track = 294, levelX = -165, valueX = 167 },
         dash = { x = 266, y = 0, w = 104, h = 104, icon = 74, ring = 106, labelY = -55 },
     },
@@ -67,8 +67,6 @@ AW.defaultPositions = {
     buffs     = { x = 0,    y = -280, width = DEFAULT_W, height = DEFAULT_H },
     debuffs   = { x = 333,  y = -84,  width = DEFAULT_W, height = DEFAULT_H },
     deploy    = { x = -288, y = -200, width = DEFAULT_W, height = DEFAULT_H },
-    cache     = { x = -330, y = 130,  width = DEFAULT_W, height = DEFAULT_H },
-    boss      = { x = 330,  y = 130,  width = DEFAULT_W, height = DEFAULT_H },
     watch     = { x = 0,    y = 410,  width = DEFAULT_W, height = DEFAULT_H },
     run       = { x = 0,    y = 450,  width = DEFAULT_W, height = DEFAULT_H },
     banner    = { x = 0,    y = 210,  width = DEFAULT_W, height = DEFAULT_H },
@@ -80,6 +78,7 @@ AW.defaultPositions = {
     lairs     = { x = 728,  y = 8,    width = DEFAULT_W, height = DEFAULT_H },
     loot      = { x = 416,  y = 232,  width = DEFAULT_W, height = DEFAULT_H },
     meter     = { x = 713,  y = -377, width = DEFAULT_W, height = DEFAULT_H },
+    spoils    = { x = 678,  y = -236, width = DEFAULT_W, height = DEFAULT_H },
     revive    = { x = 0,    y = -96,  width = DEFAULT_W, height = DEFAULT_H },
 }
 
@@ -92,6 +91,7 @@ AW.edgePanelKeys = {
     tracker = true,
     lairs = true,
     meter = true,
+    spoils = true,
 }
 
 AW.layoutPresets = {
@@ -119,8 +119,6 @@ AW.layoutPresets = {
             buffs     = { x = 0,    y = -298, width = DEFAULT_W, height = DEFAULT_H },
             debuffs   = { x = 268,  y = -92,  width = DEFAULT_W, height = DEFAULT_H },
             deploy    = { x = -250, y = -184, width = DEFAULT_W, height = DEFAULT_H },
-            cache     = { x = -288, y = 118,  width = DEFAULT_W, height = DEFAULT_H },
-            boss      = { x = 288,  y = 118,  width = DEFAULT_W, height = DEFAULT_H },
             banner    = { x = 0,    y = 266,  width = DEFAULT_W, height = DEFAULT_H },
             revive    = { x = 0,    y = -90,  width = DEFAULT_W, height = DEFAULT_H },
         },
@@ -133,8 +131,6 @@ AW.layoutPresets = {
         positions = {
             player    = { x = -280, y = -130, width = DEFAULT_W, height = DEFAULT_H },
             target    = { x = 280,  y = -130, width = DEFAULT_W, height = DEFAULT_H },
-            cache     = { x = -312, y = 130,  width = DEFAULT_W, height = DEFAULT_H },
-            boss      = { x = 312,  y = 130,  width = DEFAULT_W, height = DEFAULT_H },
             stats     = { x = -748, y = 392,  width = DEFAULT_W, height = DEFAULT_H, edge = true },
             party     = { x = -760, y = 104,  width = DEFAULT_W, height = DEFAULT_H, edge = true },
             chat      = { x = -640, y = -342, width = DEFAULT_W, height = DEFAULT_H, edge = true },
@@ -149,9 +145,7 @@ AW.layoutPresets = {
 
 -- Baseline scale multipliers so all calibrated frame sizes equal 100%
 AW.defaultBaseScales = {
-    boss   = 0.90,
     stats  = 0.90,
-    cache  = 0.90,
     deploy = 0.95,
     gear   = 0.85,
     banner = 0.85,

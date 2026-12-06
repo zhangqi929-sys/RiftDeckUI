@@ -1,81 +1,28 @@
 local _, AW = ...
 local MEDIA, L = AW.MEDIA, AW.L
-local Tint, Texture, NineSlice, Picture, Rotate, Text = AW.Tint, AW.Texture, AW.NineSlice, AW.Picture, AW.Rotate, AW.Text
+local Tint, Texture, NineSlice, Picture, Text = AW.Tint, AW.Texture, AW.NineSlice, AW.Picture, AW.Text
 local Group, Docked, RelativeScale = AW.Group, AW.Docked, AW.RelativeScale
-
-local GUIDE_QUERY = { kinds = { "cache", "boss", "finalBoss", "guardian", "guardianLair" } }
-local GUIDE_PRIORITY = { finalBoss = 1, boss = 1, guardian = 2, guardianLair = 3 }
-local VALID_GUIDE_STATE = { present = true, alive = true, asleep = true, awake = true }
 
 local function ScreenBearing(position, anchor)
     local dx, dy = anchor.x - position.x, anchor.y - position.y
-    if AZS_ProjectWorldPoint and (dx ~= 0 or dy ~= 0) then
+    local dist = math.sqrt(dx * dx + dy * dy)
+    if AZS_ProjectWorldPoint and dist > 1e-4 then
         local z = position.z or 0
         local x, y = AZS_ProjectWorldPoint(position.x, position.y, z)
         if x and y then
-            local tx, ty = AZS_ProjectWorldPoint(anchor.x, anchor.y, z)
-            if not tx or not ty then
-                local fraction = 2 / math.max(2, math.sqrt(dx * dx + dy * dy))
-                tx, ty = AZS_ProjectWorldPoint(position.x + dx * fraction, position.y + dy * fraction, z)
+            -- Always project a short 1.5-yd tangent step from player so points behind/near the camera plane never flip or explode
+            local step = 1.5 / dist
+            local tx, ty = AZS_ProjectWorldPoint(position.x + dx * step, position.y + dy * step, z)
+            if tx and ty and (tx ~= x or ty ~= y) then
+                return math.atan2(tx - x, ty - y)
             end
-            if tx and ty then return math.atan2(tx - x, ty - y) end
         end
     end
     return math.atan2(-dy, dx) + (position.facing or 0)
 end
 AW.ScreenBearing = ScreenBearing
 
-local function SmoothAngle(guide, delta)
-    if not guide.arrow:IsShown() then return end
-    local cur, dst = guide.shownAngle or 0, guide.targetAngle or 0
-    local diff = (dst - cur + math.pi) % (2 * math.pi) - math.pi
-    if math.abs(diff) < .005 then
-        cur = dst
-    else
-        cur = cur + diff * math.min(1, delta * 14)
-    end
-    guide.shownAngle = cur
-    Rotate(guide.arrow, cur)
-end
-
-function AW.CreateGuides(skills)
-    local function BuildGuide(key, label, icon, side)
-        local guide = Group(key, label, 152, 40, "BOTTOM", side * 309, 326, skills, "BOTTOM")
-        local accent = side == -1 and { 1, .84, .52 } or { 1, .60, .58 }
-        local background = Texture(guide, "wing-" .. key, "BACKGROUND", 152, 40, true)
-        background:SetAlpha(.58)
-        Tint(background, "SetVertexColor", "gold")
-        local iconX = side == -1 and 38 or 12
-        local portrait = Picture(guide, icon, "ARTWORK", 18, 18)
-        portrait:SetPoint("LEFT", guide, "LEFT", iconX, 0)
-        guide.caption = Text(guide, "GameFontHighlightSmall", "gold", true)
-        do
-            local f = guide.caption:GetFont()
-            if f then guide.caption:SetFont(f, 12, "OUTLINE") end
-        end
-        guide.caption:SetHeight(20)
-        guide.caption:SetJustifyV("MIDDLE")
-        guide.caption:SetTextColor(unpack(accent))
-        guide.caption:SetPoint("LEFT", portrait, "RIGHT", 5, 0)
-        guide.distance = Text(guide, "GameFontHighlightSmall", "cream", true)
-        do
-            local f = guide.distance:GetFont()
-            if f then guide.distance:SetFont(f, 12, "OUTLINE") end
-        end
-        guide.distance:SetHeight(20)
-        guide.distance:SetJustifyV("MIDDLE")
-        guide.distance:SetPoint("LEFT", guide.caption, "RIGHT", 5, 0)
-        guide.arrow = Picture(guide, MEDIA .. "shared\\wing-arrow-v2.blp", "OVERLAY", 26, 26)
-        guide.arrow:SetPoint("CENTER", guide, side == -1 and "LEFT" or "RIGHT", -side * 20, 0)
-        guide.arrow:SetVertexColor(unpack(accent))
-        guide.label = label
-        guide.shownAngle, guide.targetAngle = 0, 0
-        return guide
-    end
-
-    local caches = BuildGuide("cache", L("Cache", "宝箱"), "Interface\\Icons\\INV_Box_02", -1)
-    local encounters = BuildGuide("boss", L("Boss", "首领"), "Interface\\Icons\\Ability_Creature_Cursed_02", 1)
-
+function AW.CreateGuides()
     local shortcuts = Group("shortcuts", L("Shortcuts", "快捷菜单"), 224, 34, "BOTTOMLEFT", 18, 20)
     Texture(shortcuts, "slate-dock", "BACKGROUND", 1, 1):SetAllPoints()
     local shortcutButtons = {
@@ -421,79 +368,19 @@ function AW.CreateGuides(skills)
         if pendingUndock and not AW.active then UndockShortcuts() end
     end)
 
-    local function SetGuide(guide, targetPoint, position)
-        local anchor = targetPoint and targetPoint.anchor
-        guide.anchor = anchor
-        guide:SetShown(anchor ~= nil or AW.editing == true)
-        guide.arrow:SetShown(anchor ~= nil)
-        if not anchor then
-            guide.caption:SetText(guide.label)
-            guide.distance:SetText("")
-            return
-        end
-        local guardian = anchor.kind == "guardian" or anchor.kind == "guardianLair"
-        guide.caption:SetText(guardian and L("Guardian", "守卫") or guide.label)
-        guide.distance:SetText(string.format(L("%d yd", "%d 码"), math.floor(math.sqrt(targetPoint.distance) + .5)))
-        local angle = ScreenBearing(position, anchor)
-        if not guide.hasAngle then
-            guide.shownAngle = angle
-            guide.hasAngle = true
-        end
-        guide.targetAngle = angle
-    end
-
-    local bestCacheBuf, bestBossBuf = {}, {}
     local function Update()
         DockShortcuts()
         afk:Refresh()
         openRun:Refresh()
-        local settings = AW.settings
-        local position = (settings.cacheGuide or settings.bossGuide) and AZS_GetPlayerPosition()
-        local bestCache, bestBoss
-        if position then
-            local cursor
-            repeat
-                local page = AZS_GetWorldAnchors(GUIDE_QUERY, cursor, 128)
-                if not page then break end
-                for _, anchor in ipairs(page.entries) do
-                    if VALID_GUIDE_STATE[anchor.state] and anchor.x and anchor.y then
-                        local distance = (anchor.x - position.x) ^ 2 + (anchor.y - position.y) ^ 2
-                        if anchor.kind == "cache" then
-                            if settings.cacheGuide and (not bestCache or distance < bestCache.distance) then
-                                bestCache = bestCacheBuf
-                                bestCache.anchor = anchor
-                                bestCache.distance = distance
-                            end
-                        elseif settings.bossGuide then
-                            local priority = GUIDE_PRIORITY[anchor.kind]
-                            if priority and (not bestBoss or priority < bestBoss.priority
-                                or (priority == bestBoss.priority and distance < bestBoss.distance)) then
-                                bestBoss = bestBossBuf
-                                bestBoss.anchor = anchor
-                                bestBoss.priority = priority
-                                bestBoss.distance = distance
-                            end
-                        end
-                    end
-                end
-                cursor = page.hasMore and page.nextCursor or nil
-            until not cursor
-        end
-        SetGuide(caches, bestCache, position)
-        SetGuide(encounters, bestBoss, position)
     end
 
-    local function Animate(delta)
-        SmoothAngle(caches, delta)
-        SmoothAngle(encounters, delta)
+    local function Animate()
         if openRun.isOpen and not openRun.isAway then
             openRun.glyph:SetAlpha(.58 + .42 * math.abs(math.sin(GetTime() * 2.4)))
         end
     end
 
     return {
-        caches = caches,
-        encounters = encounters,
         shortcuts = shortcuts,
         afk = afk,
         openRun = openRun,
@@ -687,7 +574,25 @@ local function BuildBannerPanel()
         Restack()
     end
 
+    AW.objectiveActive = false
+    local function ClearObjectiveState()
+        AW.objectiveActive = false
+    end
+    anchor:RegisterEvent("PLAYER_ENTERING_WORLD")
+    anchor:SetScript("OnEvent", ClearObjectiveState)
+    if AZS and AZS.On then
+        AZS.On("AZSEND", ClearObjectiveState)
+        AZS.On("AZSPASSAGE", function(msg)
+            local st = AZS_Fields and AZS_Fields(msg or "").st
+            if st == "retry" or st == "enter" then ClearObjectiveState() end
+        end)
+    end
+
     local function OnBanner(b)
+        if b and b.kind == "objective" then
+            AW.objectiveActive = type(b.text) == "string" and b.text ~= ""
+            return
+        end
         if not (AW.active and AW.settings and AW.settings.banner ~= false) then return end
         if b.kind == "boss" and AZS_BossHorn then AZS_BossHorn(b.name) end
         local rawText = b.text or ""
@@ -722,7 +627,9 @@ local function BuildBannerPanel()
             if bar.slot == 1 and age < .24 then
                 local s = 20 + 6 * (1 - age / .24)
                 bar.seal:SetSize(s, s)
-            elseif bar.slot == 1 then
+                bar.sealDone = false
+            elseif bar.slot == 1 and not bar.sealDone then
+                bar.sealDone = true
                 bar.seal:SetSize(20, 20)
             end
             local alpha = 1
@@ -731,7 +638,10 @@ local function BuildBannerPanel()
             elseif age > HOLD_END then
                 alpha = math.max(0, 1 - (age - HOLD_END) / (TOTAL_TIME - HOLD_END))
             end
-            bar.frame:SetAlpha(alpha)
+            if bar.lastAlpha ~= alpha then
+                bar.lastAlpha = alpha
+                bar.frame:SetAlpha(alpha)
+            end
             if age >= TOTAL_TIME then
                 bar.frame:Hide()
                 table.remove(shown, i)
@@ -740,7 +650,18 @@ local function BuildBannerPanel()
         end
     end
 
+    local function Reset()
+        previewing = false
+        for i = #shown, 1, -1 do shown[i] = nil end
+        bars[1].frame:Hide()
+        bars[2].frame:Hide()
+    end
+
     local function Update(editing)
+        if not AW.active or (not editing and AW.settings and AW.settings.banner == false) then
+            if #shown > 0 or previewing then Reset() end
+            return
+        end
         if editing and #shown == 0 then
             if not previewing then
                 previewing = true
@@ -772,13 +693,6 @@ local function BuildBannerPanel()
         end
     end
 
-    local function Reset()
-        previewing = false
-        for i = #shown, 1, -1 do shown[i] = nil end
-        bars[1].frame:Hide()
-        bars[2].frame:Hide()
-    end
-
     return {
         animate = Animate,
         update = Update,
@@ -801,7 +715,7 @@ local function BuildLootToasts()
     for i = 1, MAX_CARDS do
         local card = CreateFrame("Button", nil, anchor)
         card:SetSize(CARD_W, CARD_H)
-        card:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", 0, 0)
+        card:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, 0)
         card:Hide()
         card.skin = NineSlice(card, "panel-base", 10, false, "BACKGROUND")
 
@@ -902,7 +816,7 @@ local function BuildLootToasts()
         c:SetScript("OnClick", function() Release(c) end)
     end
 
-    local function ApplyCard(card, rgb, what, metaLine, itemName, statsLine, iconPath, stars, badgeMode)
+    local function ApplyCard(card, rgb, metaLine, itemName, statsLine, iconPath, stars, badgeMode)
         card.skin:SetVertexColor(.92, .94, .98, .94)
         card.stripe:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
         card.ringBg:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
@@ -933,16 +847,30 @@ local function BuildLootToasts()
         end
     end
 
+    local function LootRarityInfo(rarity, set)
+        local isSet = set ~= nil and set ~= "" and set ~= 0 and set ~= "0"
+        local rar = tonumber(rarity) or 0
+        if not isSet and rar >= 5 and AZS_GEAR_RARITY and AZS_GEAR_RARITY[rar] then
+            local g = AZS_GEAR_RARITY[rar]
+            return { g[2] or 1, g[3] or 1, g[4] or 1 }, (g[1] and g[1] ~= "" and g[1]) or L("Loot", "装备")
+        end
+        local rgb = AZS_ItemRgb and { AZS_ItemRgb(rarity, set) } or { .38, .88, 1 }
+        local what = AZS_ItemWhat and AZS_ItemWhat(rarity, set) or L("Loot", "装备")
+        return rgb, what
+    end
+
     local function OnLoot(msg)
         if not (AW.active and AW.settings and AW.settings.loot ~= false) then return end
         if not AZS_Fields then return end
         local f = AZS_Fields(msg)
         if not f or not f.name then return end
-        previewing = false
+        if previewing then
+            previewing = false
+            cards[1]:Hide()
+        end
         if #shown >= MAX_CARDS then Release(shown[1]) end
         local card = table.remove(pool) or cards[1]
-        local rgb = AZS_ItemRgb and { AZS_ItemRgb(f.rarity, f.set) } or { .38, .88, 1 }
-        local what = AZS_ItemWhat and AZS_ItemWhat(f.rarity, f.set) or L("Loot", "装备")
+        local rgb, what = LootRarityInfo(f.rarity, f.set)
         local meta = what
         if f.ilvl then
             local slot = AZS_SlotName and AZS_SlotName(f.slot) or ""
@@ -952,13 +880,13 @@ local function BuildLootToasts()
         local badge = tonumber(f.up) == 1 and 1 or (tonumber(f.use) == 0 and -1 or 0)
         local stats = AZS_AffixText and AZS_AffixText(f.stats, " · ") or ""
         local iconPath = "Interface\\Icons\\" .. (f.icon or "INV_Misc_QuestionMark")
-        ApplyCard(card, rgb, what, meta, f.name, stats, iconPath, f.stars, badge)
+        ApplyCard(card, rgb, meta, f.name, stats, iconPath, f.stars, badge)
         card.age = 0
         shown[#shown + 1] = card
         Restack()
-        card.y = card.slot * (CARD_H + GAP)
+        card.y = -card.slot * (CARD_H + GAP)
         card:ClearAllPoints()
-        card:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", 28, card.y)
+        card:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 28, card.y)
         card:SetAlpha(0)
         card:Show()
         pcall(PlaySound, "LEVELUPSOUND")
@@ -972,42 +900,32 @@ local function BuildLootToasts()
             local c = shown[i]
             if not c:IsMouseOver() or c.age < .3 then c.age = c.age + delta end
             local age = c.age
-            local goalY = c.slot * (CARD_H + GAP)
-            c.y = c.y + (goalY - c.y) * math.min(1, delta * 10)
+            local goalY = -c.slot * (CARD_H + GAP)
+            local yMoved = math.abs(goalY - c.y) > .25
+            if yMoved then
+                c.y = c.y + (goalY - c.y) * math.min(1, delta * 10)
+                if math.abs(goalY - c.y) <= .25 then c.y = goalY end
+            end
             local slideX = age < .22 and 28 * (1 - EaseOutCubic(age / .22)) or 0
             local alpha = age < .22 and EaseOutCubic(age / .22) or (age > 5.0 and math.max(0, 1 - (age - 5.0) / .45) or 1)
-            c:ClearAllPoints()
-            c:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", slideX, c.y)
-            c:SetAlpha(alpha)
+            if yMoved or c.lastSlideX ~= slideX then
+                c.lastSlideX = slideX
+                c:ClearAllPoints()
+                c:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", slideX, c.y)
+            end
+            if c.lastAlpha ~= alpha then
+                c.lastAlpha = alpha
+                c:SetAlpha(alpha)
+            end
             if age < 1.2 then
                 local f = age / 1.2
                 c.flash:SetSize(44 * (1 + 1.8 * EaseOutCubic(f)), 44 * (1 + 1.8 * EaseOutCubic(f)))
                 c.flash:SetAlpha(1 - f)
-                c.flash:Show()
-            else
+                if not c.flash:IsShown() then c.flash:Show() end
+            elseif c.flash:IsShown() then
                 c.flash:Hide()
             end
             if age >= 5.45 then Release(c) end
-        end
-    end
-
-    local function Update(editing)
-        if editing and #shown == 0 then
-            if not previewing then
-                previewing = true
-                local c = cards[1]
-                ApplyCard(c, { .32, .88, .98 }, L("Mythic", "神话"), L("Mythic · Trinket · iLvl 284", "神话 · 饰品 · 装等 284"),
-                    L("Echo of Frostmourne", "霜之哀伤的回响"), L("+180 Versatility · +12% Crit Damage", "+180 全能 · +12% 暴击伤害"),
-                    "Interface\\Icons\\INV_Sword_122", 2, 1)
-                c.flash:Hide()
-                c:ClearAllPoints()
-                c:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", 0, 0)
-                c:SetAlpha(1)
-                c:Show()
-            end
-        elseif previewing then
-            previewing = false
-            if #shown == 0 then cards[1]:Hide() end
         end
     end
 
@@ -1015,6 +933,30 @@ local function BuildLootToasts()
         previewing = false
         for i = #shown, 1, -1 do Release(shown[i]) end
         cards[1]:Hide()
+    end
+
+    local function Update(editing)
+        if not AW.active or (not editing and AW.settings and AW.settings.loot == false) then
+            if #shown > 0 or previewing then Reset() end
+            return
+        end
+        if editing and #shown == 0 then
+            if not previewing then
+                previewing = true
+                local c = cards[1]
+                ApplyCard(c, { .32, .88, .98 }, L("Mythic · Trinket · iLvl 284", "神话 · 饰品 · 装等 284"),
+                    L("Echo of Frostmourne", "霜之哀伤的回响"), L("+180 Versatility · +12% Crit Damage", "+180 全能 · +12% 暴击伤害"),
+                    "Interface\\Icons\\INV_Sword_122", 2, 1)
+                c.flash:Hide()
+                c:ClearAllPoints()
+                c:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, 0)
+                c:SetAlpha(1)
+                c:Show()
+            end
+        elseif previewing then
+            previewing = false
+            if #shown == 0 then cards[1]:Hide() end
+        end
     end
 
     return { animate = Animate, update = Update, reset = Reset }

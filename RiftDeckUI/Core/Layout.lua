@@ -35,7 +35,15 @@ local function Coordinates(frame)
     return x and x * ratio - ux or 0, y and y * ratio - uy or 0
 end
 
+local function IsSecureLayoutFrame(frame)
+    return frame ~= nil and ((frame.IsProtected and frame:IsProtected()) or frame.key == "skills" or frame.key == "spells")
+end
+
 local function AnchorAt(frame, x, y)
+    if InCombatLockdown() and IsSecureLayoutFrame(frame) then
+        AW.pendingCombatLayout = true
+        return
+    end
     local parent = frame.positionParent or UIParent
     local ratio = RelativeScale(frame) / RelativeScale(parent)
     frame:ClearAllPoints()
@@ -43,6 +51,7 @@ local function AnchorAt(frame, x, y)
 end
 
 local function PositionKey(frame)
+    if frame.key == "lairs" then return "lairs:below" end
     if AW.deckPartSet[frame.key] then return frame.key .. ":" .. AW.currentTheme.id end
     return frame.key
 end
@@ -53,33 +62,80 @@ local function PositionLimits(frame)
            math.max(0, (UIParent:GetHeight() - frame:GetHeight() * scale) / 2 - 8)
 end
 
+local function ViewportOffsets(saved, key)
+    local x, y = saved.x, saved.y
+    local width, height = UIParent:GetWidth(), UIParent:GetHeight()
+    if saved.width and saved.height then
+        if width > height * 1.85 then
+            local scaleY = height / saved.height
+            local isEdge = saved.edge == true or (saved.edge == nil and AW.edgePanelKeys and AW.edgePanelKeys[key])
+            if isEdge then
+                if x < 0 then
+                    x = -width / 2 + (saved.width / 2 + x) * scaleY
+                else
+                    x = width / 2 - (saved.width / 2 - x) * scaleY
+                end
+            else
+                x = x * scaleY
+            end
+            y = y * scaleY
+        else
+            x, y = x * width / saved.width, y * height / saved.height
+        end
+    end
+    return x, y
+end
+
+local function DockGuardians(frame, positions)
+    local dx, dy = 0, -8
+    local saved = positions and positions["lairs:below"]
+    if not saved and positions and positions.lairs then
+        -- Old layouts stored both centres independently. Keep their displacement
+        -- from the preset spacing when converting to a right-edge / bottom-edge dock.
+        local preset = AW.layoutPresets[AW.settings.preset] or AW.layoutPresets.default
+        local baseline = preset.positions
+        local guard = baseline.lairs or AW.defaultPositions.lairs
+        local tracker = baseline.tracker or AW.defaultPositions.tracker
+        local gx, gy = ViewportOffsets(positions.lairs, "lairs")
+        local tx, ty = ViewportOffsets(positions.tracker or AW.defaultPositions.tracker, "tracker")
+        local gx0, gy0 = ViewportOffsets(guard, "lairs")
+        local tx0, ty0 = ViewportOffsets(tracker, "tracker")
+        saved = { x = gx - tx - (gx0 - tx0), y = dy + gy - ty - (gy0 - ty0) }
+        positions["lairs:below"], positions.lairs = saved, nil
+    end
+    if saved then dx, dy = saved.x, saved.y end
+    local scale = RelativeScale(frame)
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPRIGHT", frame.anchor, "BOTTOMRIGHT", dx / scale, dy / scale)
+end
+
 local function Position(frame)
+    if InCombatLockdown() and IsSecureLayoutFrame(frame) then
+        AW.pendingCombatLayout = true
+        return
+    end
     local settings = AW.settings
+    if frame.key == "lairs" then
+        DockGuardians(frame, settings and settings.positions)
+        return
+    end
     local key = PositionKey(frame)
     local saved = (settings and settings.positions and settings.positions[key]) or AW.defaultPositions[key]
     if saved then
         local x, y = saved.x, saved.y
         if not frame.positionParent then
-            local width, height = UIParent:GetWidth(), UIParent:GetHeight()
-            if saved.width and saved.height then
-                if width > height * 1.85 then
-                    local scaleY = height / saved.height
-                    local isEdge = saved.edge == true or (saved.edge == nil and AW.edgePanelKeys and AW.edgePanelKeys[key])
-                    if isEdge then
-                        if x < 0 then
-                            x = -width / 2 + (saved.width / 2 + x) * scaleY
-                        else
-                            x = width / 2 - (saved.width / 2 - x) * scaleY
-                        end
-                    else
-                        x = x * scaleY
-                    end
-                    y = y * scaleY
-                else
-                    x, y = x * width / saved.width, y * height / saved.height
-                end
-            end
+            x, y = ViewportOffsets(saved, key)
             local limitX, limitY = PositionLimits(frame)
+            if frame.key == "tracker" then
+                local scale = RelativeScale(frame)
+                -- Saved Y is the centre of the original fixed-height layout box.
+                local top = math.min(UIParent:GetHeight() / 2 - 8,
+                    math.max(-UIParent:GetHeight() / 2 + 8, y + frame.layoutHeight * scale / 2))
+                x = math.max(-limitX, math.min(limitX, x))
+                frame:ClearAllPoints()
+                frame:SetPoint("TOP", UIParent, "CENTER", x / scale, top / scale)
+                return
+            end
             x, y = math.max(-limitX, math.min(limitX, x)), math.max(-limitY, math.min(limitY, y))
         end
         AnchorAt(frame, x, y)
@@ -133,7 +189,15 @@ local function SetCoordinates(frame, x, y)
     else
         local sx, sy = ParentOffsets(frame, x, y)
         local saved = { x = sx, y = sy }
-        if not frame.positionParent then
+        if frame.key == "lairs" then
+            local ax, ay = Coordinates(frame.anchor)
+            local scale, parentScale = RelativeScale(frame), RelativeScale(frame.anchor)
+            saved.x = x - ax + (frame:GetWidth() * scale - frame.anchor:GetWidth() * parentScale) / 2
+            saved.y = y - ay + (frame:GetHeight() * scale + frame.anchor:GetHeight() * parentScale) / 2
+        elseif not frame.positionParent then
+            if frame.key == "tracker" then
+                saved.y = y + (frame:GetHeight() - frame.layoutHeight) * RelativeScale(frame) / 2
+            end
             saved.width, saved.height = UIParent:GetWidth(), UIParent:GetHeight()
         end
         AW.settings.positions[PositionKey(frame)] = saved
@@ -296,6 +360,9 @@ end
 
 local function HighlightEditFrame(frame)
     EDIT.selected = frame
+    for _, entry in ipairs(movers) do
+        if entry.setSelected then entry.setSelected(entry.frame == frame) end
+    end
     if not AW.editing or not frame then
         EDIT.highlight:Hide()
         EDIT.coordBar.xBox:ClearFocus()
@@ -316,20 +383,86 @@ local function HighlightEditFrame(frame)
 end
 
 local function AddMover(frame, title, point, relative, y)
+    -- Translucent frame bounding box (clickable/draggable across whole frame)
+    local box = CreateFrame("Button", nil, root)
+    box:SetFrameStrata("FULLSCREEN_DIALOG")
+    box:SetFrameLevel(27)
+    box:EnableMouse(true)
+    box:RegisterForDrag("LeftButton")
+    box:SetPoint("TOPLEFT", frame, "TOPLEFT", -1, 1)
+    box:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 1, -1)
+    local boxFill = box:CreateTexture(nil, "BACKGROUND")
+    boxFill:SetAllPoints()
+    boxFill:SetTexture(.16, .52, .68, .12)
+    local edges = {}
+    local function BoxEdge(p1, p2, w, h)
+        local e = box:CreateTexture(nil, "BORDER")
+        e:SetTexture(.32, .86, 1, .82)
+        e:SetPoint(p1, box, p1)
+        e:SetPoint(p2, box, p2)
+        if w then e:SetWidth(w) end
+        if h then e:SetHeight(h) end
+        edges[#edges + 1] = e
+    end
+    BoxEdge("TOPLEFT", "TOPRIGHT", nil, 1.5)
+    BoxEdge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1.5)
+    BoxEdge("TOPLEFT", "BOTTOMLEFT", 1.5, nil)
+    BoxEdge("TOPRIGHT", "BOTTOMRIGHT", 1.5, nil)
+
+    -- High-contrast floating name pill (auto-flips below if near top screen border)
     local mover = CreateFrame("Button", nil, root)
-    mover:SetSize(112, 20)
+    mover:SetSize(96, 19)
     mover:SetFrameStrata("FULLSCREEN_DIALOG")
-    mover:SetFrameLevel(30)
+    mover:SetFrameLevel(31)
     mover:EnableMouse(true)
     mover:RegisterForDrag("LeftButton")
-    Texture(mover, "slate-control", "BACKGROUND", 1, 1, true):SetAllPoints()
-    local label = Text(mover, "GameFontHighlightSmall", "gold")
-    label:SetPoint("CENTER")
-    label:SetText("↔  " .. title)
-    mover:SetWidth(math.max(112, label:GetStringWidth() + 18))
+    local pillEdge = mover:CreateTexture(nil, "BACKGROUND")
+    pillEdge:SetAllPoints()
+    pillEdge:SetTexture(.36, .88, 1, .92)
+    local pillBg = mover:CreateTexture(nil, "BORDER")
+    pillBg:SetPoint("TOPLEFT", 1, -1)
+    pillBg:SetPoint("BOTTOMRIGHT", -1, 1)
+    pillBg:SetTexture(.05, .12, .18, .92)
+    local pillAccent = mover:CreateTexture(nil, "ARTWORK")
+    pillAccent:SetPoint("TOPLEFT", 1, -1)
+    pillAccent:SetPoint("BOTTOMLEFT", 1, 1)
+    pillAccent:SetWidth(3)
+    pillAccent:SetTexture(.38, .92, 1, 1)
+    local label = mover:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local lf, ls = label:GetFont()
+    label:SetFont(lf, math.max(11, ls or 11), "OUTLINE")
+    label:SetPoint("CENTER", 2, 0)
+    label:SetTextColor(.90, .98, 1)
+    label:SetText(title)
+    mover:SetWidth(math.max(66, math.ceil((label:GetStringWidth() or 48) + 18)))
+
+    local isSelected, isHover = false, false
+    local function PaintMover()
+        local active = isSelected or isHover
+        local er, eg, eb = active and 1 or .36, active and .82 or .88, active and .30 or 1
+        pillEdge:SetTexture(er, eg, eb, active and 1 or .88)
+        pillAccent:SetTexture(er, eg, eb, 1)
+        pillBg:SetTexture(active and .20 or .05, active and .14 or .12, active and .05 or .18, active and .96 or .90)
+        label:SetTextColor(active and 1 or .90, active and .94 or .98, active and .72 or 1)
+        boxFill:SetTexture(active and 1 or .16, active and .80 or .52, active and .26 or .68, active and .16 or .10)
+        for _, e in ipairs(edges) do e:SetTexture(er, eg, eb, active and .98 or .78) end
+        mover:SetAlpha(active and 1 or .86)
+        mover:SetFrameLevel(active and 34 or 31)
+    end
+    PaintMover()
+
     local function SnapBack()
         mover:ClearAllPoints()
-        mover:SetPoint(point, frame, relative, 0, y)
+        local top = frame:GetTop()
+        local ratio = RelativeScale(frame)
+        local screenH = UIParent:GetHeight() or 768
+        if point == "CENTER" then
+            mover:SetPoint("CENTER", frame, "CENTER", 0, y or 0)
+        elseif top and top * ratio > screenH - 28 then
+            mover:SetPoint("TOP", frame, "BOTTOM", 0, -2)
+        else
+            mover:SetPoint("BOTTOM", frame, "TOP", 0, 2)
+        end
     end
     SnapBack()
     local drag
@@ -358,10 +491,13 @@ local function AddMover(frame, title, point, relative, y)
         end
         return x, yPos
     end
-    mover:SetScript("OnClick", function() HighlightEditFrame(frame) end)
-    mover:SetScript("OnDragStart", function()
+    local function BeginDrag()
         GameTooltip:Hide()
         HighlightEditFrame(frame)
+        if InCombatLockdown() and IsSecureLayoutFrame(frame) then
+            AW.pendingCombatLayout = true
+            return
+        end
         local x, yPos = Coordinates(frame)
         local mx, my = GetCursorPosition()
         drag = { x = x, y = yPos, mx = mx, my = my }
@@ -370,20 +506,42 @@ local function AddMover(frame, title, point, relative, y)
             drag.hx, drag.hy = hx - x, hy - yPos
         end
         mover:SetScript("OnUpdate", Follow)
-    end)
+    end
     local function StopDrag()
         if not drag then return end
         mover:SetScript("OnUpdate", nil)
+        if InCombatLockdown() and IsSecureLayoutFrame(frame) then
+            drag = nil
+            AW.pendingCombatLayout = true
+            SnapBack()
+            HighlightEditFrame(frame)
+            return
+        end
         local x, yPos = Follow()
         drag = nil
         SetCoordinates(frame, x, yPos)
         SnapBack()
         HighlightEditFrame(frame)
     end
-    mover:SetScript("OnDragStop", StopDrag)
-    mover:SetScript("OnHide", StopDrag)
+    local function OnEnter() isHover = true; PaintMover() end
+    local function OnLeave() isHover = false; PaintMover() end
+    for _, ctrl in ipairs({ mover, box }) do
+        ctrl:SetScript("OnClick", function() HighlightEditFrame(frame) end)
+        ctrl:SetScript("OnDragStart", BeginDrag)
+        ctrl:SetScript("OnDragStop", StopDrag)
+        ctrl:SetScript("OnHide", StopDrag)
+        ctrl:SetScript("OnEnter", OnEnter)
+        ctrl:SetScript("OnLeave", OnLeave)
+    end
     mover:Hide()
-    movers[#movers + 1] = { handle = mover, frame = frame }
+    box:Hide()
+    movers[#movers + 1] = {
+        handle = mover,
+        box = box,
+        frame = frame,
+        snapBack = SnapBack,
+        setSelected = function(sel) isSelected = sel; PaintMover() end,
+    }
 end
 
 local function Docked(key, title, frame, parent, minimum, maximum, x, y, point, relative, handleY)
@@ -395,7 +553,10 @@ end
 local function Group(key, title, width, height, point, x, y, anchor, anchorPoint)
     local frame = CreateFrame("Frame", "RiftDeckUIGroup_" .. key, root)
     frame:SetSize(width, height)
-    frame:SetClampedToScreen(true)
+    -- Dragging is bounded by PositionLimits. Client clamping on resize would
+    -- shift these two anchors independently when the stack reaches the bottom.
+    frame:SetClampedToScreen(key ~= "tracker" and key ~= "lairs")
+    if key == "tracker" then frame.layoutHeight = height end
     frame.key, frame.home = key, { point, x, y }
     frame.title, frame.anchor, frame.anchorPoint = title, anchor, anchorPoint
     groups[#groups + 1] = frame
@@ -404,51 +565,163 @@ local function Group(key, title, width, height, point, x, y, anchor, anchorPoint
     return frame
 end
 
-local SetEditing
+local SetEditing, SetPreviewAll
 
--- Distinct high-visibility warm amber-crimson Edit Mode banner
-EDIT.escape = CreateFrame("Button", "RiftDeckUILayoutEscape", root)
-EDIT.escape:SetSize(336, 36)
-EDIT.escape:SetPoint("TOP", UIParent, "TOP", 0, -120)
+-- Movable compact Floating Lock Dock (Option 8A: clears Top Run/Boss & Center Hero, freely draggable!)
+EDIT.escape = CreateFrame("Frame", "RiftDeckUILayoutEscape", root)
+EDIT.escape:SetSize(376, 32)
+EDIT.escape:SetPoint("CENTER", UIParent, "CENTER", 0, 128)
 EDIT.escape:SetFrameStrata("FULLSCREEN_DIALOG")
-EDIT.escape:SetFrameLevel(35)
+EDIT.escape:SetFrameLevel(36)
 EDIT.escape:SetClampedToScreen(true)
+EDIT.escape:EnableMouse(true)
+EDIT.escape:SetMovable(true)
+EDIT.escape:RegisterForDrag("LeftButton")
+EDIT.escape:SetScript("OnDragStart", function(self) self:StartMoving() end)
+EDIT.escape:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 EDIT.escape:EnableKeyboard(false)
 do
-    local esc = EDIT.escape
-    local glow = esc:CreateTexture(nil, "BACKGROUND")
-    glow:SetPoint("TOPLEFT", -4, 4)
-    glow:SetPoint("BOTTOMRIGHT", 4, -4)
-    glow:SetTexture(1, .68, .16, .28)
-    esc.glow = glow
+    local dock = EDIT.escape
+    local glow = dock:CreateTexture(nil, "BACKGROUND")
+    glow:SetPoint("TOPLEFT", -3, 3)
+    glow:SetPoint("BOTTOMRIGHT", 3, -3)
+    glow:SetTexture(.28, .84, 1, .22)
+    dock.glow = glow
 
-    local border = esc:CreateTexture(nil, "BORDER")
+    local border = dock:CreateTexture(nil, "BORDER")
     border:SetAllPoints()
-    border:SetTexture(1, .76, .24, 1)
+    border:SetTexture(.34, .86, 1, .95)
 
-    local fill = esc:CreateTexture(nil, "ARTWORK")
-    fill:SetPoint("TOPLEFT", 2, -2)
-    fill:SetPoint("BOTTOMRIGHT", -2, 2)
-    fill:SetTexture(.28, .07, .05, .96)
+    local fill = dock:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", 1.5, -1.5)
+    fill:SetPoint("BOTTOMRIGHT", -1.5, 1.5)
+    fill:SetTexture(.05, .09, .14, .95)
 
-    local sheen = esc:CreateTexture(nil, "OVERLAY")
-    sheen:SetPoint("TOPLEFT", 2, -2)
-    sheen:SetPoint("TOPRIGHT", -2, -2)
-    sheen:SetHeight(2)
-    sheen:SetTexture(1, .90, .52, .85)
+    local function DockBtn(xOff, w, br, bg, bb, fr, fg, fb, tr, tg, tb, text, onClick)
+        local b = CreateFrame("Button", nil, dock)
+        b:SetSize(w, 24)
+        b:SetPoint("LEFT", dock, "LEFT", xOff, 0)
+        b.edge = b:CreateTexture(nil, "BACKGROUND")
+        b.edge:SetAllPoints()
+        b.edge:SetTexture(br, bg, bb, .95)
+        b.fill = b:CreateTexture(nil, "BORDER")
+        b.fill:SetPoint("TOPLEFT", 1, -1)
+        b.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+        b.fill:SetTexture(fr, fg, fb, .96)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(b.fill)
+        hl:SetTexture(1, 1, 1, .16)
+        b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local f, s = b.label:GetFont()
+        b.label:SetFont(f, math.max(11, s or 11), "OUTLINE")
+        b.label:SetPoint("CENTER", 0, 0)
+        b.label:SetTextColor(tr, tg, tb)
+        b.label:SetText(text)
+        b:SetScript("OnClick", onClick)
+        return b
+    end
 
-    local hl = esc:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints(fill)
-    hl:SetTexture(1, .82, .32, .22)
+    dock.lockBtn = DockBtn(5, 134, .34, .95, .64, .09, .36, .24, .88, 1, .94,
+        L("Lock Frames (Esc)", "锁定框体 (Esc)"), function()
+            SetEditing(false)
+            if AW.settingsPanel then AW.settingsPanel:Show() end
+        end)
+    dock.previewBtn = DockBtn(144, 86, .90, .74, .34, .22, .16, .06, 1, .92, .64,
+        L("Preview All", "模拟预览"), function()
+            SetPreviewAll(not AW.previewAll)
+        end)
+    dock.snapBtn = DockBtn(235, 84, .30, .78, .94, .08, .18, .26, .76, .95, 1,
+        L("Snap: On", "吸附: 开"), function()
+            if AW.settings then
+                AW.settings.snap = not AW.settings.snap
+                if dock.RefreshDock then dock:RefreshDock() end
+                if AW.settingsPanel then AW.settingsPanel:ReadOptions() end
+            end
+        end)
+    local grip = dock:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    grip:SetPoint("RIGHT", dock, "RIGHT", -8, 0)
+    grip:SetTextColor(.58, .72, .82)
+    grip:SetText(L("Drag", "可拖动"))
 
-    local lockLabel = esc:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    lockLabel:SetPoint("CENTER", 0, 0)
-    lockLabel:SetTextColor(1, .92, .56)
-    lockLabel:SetShadowOffset(1, -1)
-    lockLabel:SetText(L("LOCK ALL FRAMES  (Esc)", "锁定所有框体  ·  点击完成 (Esc)"))
+    function dock:RefreshDock()
+        local pv = AW.previewAll == true
+        self.previewBtn.edge:SetTexture(pv and .98 or .54, pv and .80 or .46, pv and .32 or .30, .95)
+        self.previewBtn.fill:SetTexture(pv and .32 or .12, pv and .22 or .10, pv and .06 or .08, .96)
+        self.previewBtn.label:SetText(pv and L("Preview: On", "预览: 开") or L("Preview: Off", "模拟预览"))
+        local sn = AW.settings and AW.settings.snap == true
+        self.snapBtn.edge:SetTexture(sn and .36 or .36, sn and .88 or .44, sn and 1 or .52, .92)
+        self.snapBtn.fill:SetTexture(sn and .10 or .08, sn and .26 or .12, sn and .36 or .16, .96)
+        self.snapBtn.label:SetText(sn and L("Snap: On", "吸附: 开") or L("Snap: Off", "吸附: 关"))
+    end
 end
 EDIT.escape:Hide()
 table.insert(UISpecialFrames, EDIT.escape:GetName())
+
+-- Compact floating Preview-Only pill (shown when Preview All is ON outside Edit Mode so Settings won't block the HUD)
+EDIT.previewBar = CreateFrame("Frame", "RiftDeckUIPreviewBar", root)
+EDIT.previewBar:SetSize(332, 30)
+EDIT.previewBar:SetPoint("CENTER", UIParent, "CENTER", 0, 128)
+EDIT.previewBar:SetFrameStrata("FULLSCREEN_DIALOG")
+EDIT.previewBar:SetFrameLevel(36)
+EDIT.previewBar:SetClampedToScreen(true)
+EDIT.previewBar:EnableMouse(true)
+EDIT.previewBar:SetMovable(true)
+EDIT.previewBar:RegisterForDrag("LeftButton")
+EDIT.previewBar:SetScript("OnDragStart", function(self) self:StartMoving() end)
+EDIT.previewBar:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+do
+    local bar = EDIT.previewBar
+    local edge = bar:CreateTexture(nil, "BACKGROUND")
+    edge:SetAllPoints()
+    edge:SetTexture(.96, .80, .34, .95)
+    local fill = bar:CreateTexture(nil, "BORDER")
+    fill:SetPoint("TOPLEFT", 1.5, -1.5)
+    fill:SetPoint("BOTTOMRIGHT", -1.5, 1.5)
+    fill:SetTexture(.06, .09, .14, .95)
+    local lbl = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local lf, ls = lbl:GetFont()
+    if lf then lbl:SetFont(lf, math.max(11, ls or 11), "OUTLINE") end
+    lbl:SetPoint("LEFT", bar, "LEFT", 10, 0)
+    lbl:SetTextColor(1, .88, .44)
+    lbl:SetText(L("Previewing", "模拟预览中"))
+
+    local function PBtn(xOff, w, br, bg, bb, fr, fg, fb, text, onClick)
+        local b = CreateFrame("Button", nil, bar)
+        b:SetSize(w, 22)
+        b:SetPoint("LEFT", bar, "LEFT", xOff, 0)
+        b.edge = b:CreateTexture(nil, "BACKGROUND"); b.edge:SetAllPoints(); b.edge:SetTexture(br, bg, bb, .95)
+        b.fill = b:CreateTexture(nil, "BORDER"); b.fill:SetPoint("TOPLEFT", 1, -1); b.fill:SetPoint("BOTTOMRIGHT", -1, 1); b.fill:SetTexture(fr, fg, fb, .96)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(b.fill); hl:SetTexture(1, 1, 1, .16)
+        b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.label:SetPoint("CENTER"); b.label:SetTextColor(.94, .97, 1); b.label:SetText(text)
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+    PBtn(88,  76, .34, .86, 1,   .08, .20, .28, L("Settings", "返回设置"), function()
+        if AW.settingsPanel then AW.settingsPanel:Show() end
+    end)
+    bar.unlockBtn = PBtn(169, 76, .34, .95, .64, .08, .26, .20, L("Unlock", "解锁框体"), function()
+        if AW.GamepadActive and AW.GamepadActive() then return end
+        SetEditing(true)
+    end)
+    PBtn(250, 76, .95, .44, .44, .28, .10, .12, L("Exit", "退出预览"), function()
+        SetPreviewAll(false)
+        if AW.previewHidSettings and AW.settingsPanel then
+            AW.previewHidSettings = nil
+            AW.settingsPanel:Show()
+        end
+    end)
+    function bar:RefreshButtons()
+        local padOn = AW.GamepadActive and AW.GamepadActive()
+        self.unlockBtn:SetAlpha(padOn and .38 or 1)
+        if padOn then self.unlockBtn:Disable() else self.unlockBtn:Enable() end
+    end
+end
+EDIT.previewBar:Hide()
+EDIT.previewBar:SetScript("OnHide", function()
+    if AW.previewAll and not AW.editing then SetPreviewAll(false) end
+end)
+table.insert(UISpecialFrames, EDIT.previewBar:GetName())
 EDIT.escape:SetScript("OnKeyDown", function(_, key)
     if not AW.editing then return end
     if key == "ESCAPE" then
@@ -517,29 +790,57 @@ local function DrawGrid()
     for i = count + 1, #gridLines do gridLines[i]:Hide() end
 end
 
-SetEditing = function(value)
-    if value and not AW.active then return end
-    AW.editing = value
-    for _, entry in ipairs(movers) do
-        entry.handle:SetShown(value and (entry.frame ~= Minimap or MinimapAnchor() ~= nil))
+local MOVER_SETTING = {
+    run = "runBar", party = "party", revive = "revive", spoils = "spoilsVault",
+    stats = "stats", meter = "meter", tracker = "tracker", lairs = "lairs",
+    loot = "loot", banner = "banner",
+}
+
+SetPreviewAll = function(value)
+    local nextVal = value == true
+    if AW.previewAll == nextVal then return end
+    AW.previewAll = nextVal
+    if EDIT.escape and EDIT.escape.RefreshDock then EDIT.escape:RefreshDock() end
+    if EDIT.previewBar then
+        if EDIT.previewBar.RefreshButtons then EDIT.previewBar:RefreshButtons() end
+        EDIT.previewBar:SetShown(AW.previewAll == true and not AW.editing)
     end
-    if AW.OnEditingChanged then AW.OnEditingChanged(value) end
+    if AW.OnPreviewChanged then AW.OnPreviewChanged(nextVal) end
+    if AW.settingsPanel then AW.settingsPanel:ReadOptions() end
+end
+
+SetEditing = function(value)
+    if value and not AW.active and not AW.previewAll then
+        SetPreviewAll(true)
+    end
+    AW.editing = value == true
+    local s = AW.settings
+    for _, entry in ipairs(movers) do
+        local optKey = entry.frame and entry.frame.key and MOVER_SETTING[entry.frame.key]
+        local moduleEnabled = not (optKey and s and s[optKey] == false)
+        local showMover = AW.editing and moduleEnabled and (entry.frame ~= Minimap or MinimapAnchor() ~= nil)
+        entry.handle:SetShown(showMover)
+        if entry.box then entry.box:SetShown(showMover) end
+        if showMover and entry.snapBack then entry.snapBack() end
+    end
+    if AW.OnEditingChanged then AW.OnEditingChanged(AW.editing) end
     HighlightEditFrame(nil)
-    EDIT.backdrop:SetShown(value)
-    EDIT.grid:SetShown(value)
+    EDIT.backdrop:SetShown(AW.editing)
+    EDIT.grid:SetShown(AW.editing)
     DrawGrid()
-    EDIT.escape:SetShown(value)
-    EDIT.escape:EnableKeyboard(value == true)
+    if EDIT.escape.RefreshDock then EDIT.escape:RefreshDock() end
+    EDIT.escape:SetShown(AW.editing)
+    EDIT.escape:EnableKeyboard(AW.editing == true)
+    if EDIT.previewBar then
+        if EDIT.previewBar.RefreshButtons then EDIT.previewBar:RefreshButtons() end
+        EDIT.previewBar:SetShown(AW.previewAll == true and not AW.editing)
+    end
     if AW.settingsPanel then
         AW.settingsPanel:ReadOptions()
-        if value then AW.settingsPanel:Hide() end
+        if AW.editing then AW.settingsPanel:Hide() end
     end
 end
 
-EDIT.escape:SetScript("OnClick", function()
-    SetEditing(false)
-    if AW.settingsPanel then AW.settingsPanel:Show() end
-end)
 EDIT.escape:SetScript("OnHide", function()
     EDIT.escape:EnableKeyboard(false)
     if AW.editing then SetEditing(false) end
@@ -560,6 +861,10 @@ end
 local function ApplySize(module, value)
     local frame = module.frame
     if not frame or module.native then return end
+    if InCombatLockdown() and IsSecureLayoutFrame(frame) then
+        AW.pendingCombatLayout = true
+        return
+    end
     local base = AW.defaultBaseScales and AW.defaultBaseScales[module.key] or 1
     local mult = (module.key == "settings" or frame.positionParent ~= nil) and 1 or GlobalScaleFactor()
     local scale = (value / 100) * base * mult
@@ -602,8 +907,9 @@ local function RefreshViewport()
 end
 
 local function AnchorEditBanner()
+    if not EDIT.escape then return end
     EDIT.escape:ClearAllPoints()
-    EDIT.escape:SetPoint("TOP", UIParent, "TOP", 0, -116)
+    EDIT.escape:SetPoint("CENTER", UIParent, "CENTER", 0, 128)
 end
 
 local function AnimateEdit(clock)
@@ -614,8 +920,9 @@ end
 
 local PROFILE_BOOL_KEYS = {
     "enabled", "runBar", "lairs", "stats", "meter", "banner", "loot",
-    "statsOnTop", "party", "revive", "cacheGuide", "bossGuide", "bossHealth",
+    "statsOnTop", "party", "revive", "bossHealth",
     "tracker", "combatFadePanels", "lowHpAlert", "snap",
+    "worldPins", "endlessBar", "combatText", "combatTextGroup", "combatTextShort", "combatTextIcons", "spoilsVault",
 }
 
 local PROFILE_BOOL_SET = {}
@@ -623,10 +930,10 @@ for _, k in ipairs(PROFILE_BOOL_KEYS) do PROFILE_BOOL_SET[k] = true end
 
 local PROFILE_SIZE_SET = {
     skills = true, upgrades = true, player = true, target = true,
-    buffs = true, debuffs = true, deploy = true, cache = true,
-    boss = true, watch = true, run = true, banner = true,
+    buffs = true, debuffs = true, deploy = true,
+    watch = true, run = true, banner = true,
     stats = true, party = true, revive = true, tracker = true,
-    lairs = true, loot = true, meter = true, shortcuts = true,
+    lairs = true, loot = true, meter = true, spoils = true, shortcuts = true,
     chat = true, settings = true, hexes = true, launcher = true,
     map = true, spells = true, gear = true, wallet = true,
     xp = true, dash = true,
@@ -688,6 +995,18 @@ local function ExportProfile()
             ps[#ps + 1] = row
         end
     end
+    local wpk = {}
+    for _, k in ipairs({ "downed", "boss", "cache", "guardian", "loot", "portal", "ping" }) do
+        if type(s.worldPinKinds) == "table" and s.worldPinKinds[k] ~= nil then
+            wpk[#wpk + 1] = k .. ":" .. (s.worldPinKinds[k] and "1" or "0")
+        end
+    end
+    local np = {}
+    for _, k in ipairs({ "normal", "elite", "guardian", "boss" }) do
+        if type(s.nameplates) == "table" and s.nameplates[k] ~= nil then
+            np[#np + 1] = k .. ":" .. (s.nameplates[k] and "1" or "0")
+        end
+    end
     local parts = {
         "RD1",
         "th=" .. tostring(s.theme or "brass"),
@@ -701,6 +1020,10 @@ local function ExportProfile()
         "pa=" .. tostring(math.floor((tonumber(s.panelAlpha) or 90) + .5)),
         "ba=" .. tostring(math.floor((tonumber(s.bannerAlpha) or 90) + .5)),
         "gd=" .. tostring(s.grid or 16),
+        "cts=" .. tostring(s.combatTextStyle or "diablo"),
+        "ctsc=" .. tostring(math.floor((tonumber(s.combatTextScale) or 100) + .5)),
+        "wpk=" .. table.concat(wpk, ","),
+        "np=" .. table.concat(np, ","),
         "fl=" .. table.concat(fl, ","),
         "sz=" .. table.concat(sz, ","),
         "ps=" .. table.concat(ps, ","),
@@ -718,7 +1041,8 @@ local function ImportProfile(raw)
         return false, L("Profile checksum mismatch.", "配置校验失败，字符串可能不完整或已损坏。")
     end
     local nextTheme, nextBarStyle, nextPreset, nextGs, nextCw, nextCh, nextMw, nextMh, nextPa, nextBa, nextGd
-    local nextFl, nextSz, nextPs = {}, {}, {}
+    local nextCts, nextCtsc
+    local nextFl, nextSz, nextPs, nextWpk, nextNp = {}, {}, {}, nil, nil
     for seg in string.gmatch(payload, "[^|]+") do
         if seg ~= "RD1" then
             local k, v = seg:match("^([%w]+)=(.*)$")
@@ -736,15 +1060,35 @@ local function ImportProfile(raw)
             elseif k == "ch" then
                 local n = tonumber(v); if n then nextCh = math.max(110, math.min(480, math.floor(n + .5))) end
             elseif k == "mw" then
-                local n = tonumber(v); if n then nextMw = math.max(220, math.min(600, math.floor(n + .5))) end
+                nextMw = tonumber(v)
             elseif k == "mh" then
-                local n = tonumber(v); if n then nextMh = math.max(110, math.min(420, math.floor(n + .5))) end
+                nextMh = tonumber(v)
             elseif k == "pa" then
                 local n = tonumber(v); if n then nextPa = math.max(30, math.min(100, math.floor(n + .5))) end
             elseif k == "ba" then
                 local n = tonumber(v); if n then nextBa = math.max(30, math.min(100, math.floor(n + .5))) end
             elseif k == "gd" then
                 local n = tonumber(v); if n == 8 or n == 16 or n == 32 then nextGd = n end
+            elseif k == "cts" then
+                if v == "diablo" or v == "fountain" or v == "wing" then nextCts = v end
+            elseif k == "ctsc" then
+                local n = tonumber(v); if n then nextCtsc = math.max(70, math.min(180, math.floor(n + .5))) end
+            elseif k == "wpk" then
+                nextWpk = {}
+                for pair in string.gmatch(v, "[^,]+") do
+                    local wk, wv = pair:match("^([%w_]+):([01])$")
+                    if wk == "downed" or wk == "boss" or wk == "cache" or wk == "guardian" or wk == "loot" or wk == "portal" or wk == "ping" then
+                        nextWpk[wk] = (wv == "1")
+                    end
+                end
+            elseif k == "np" then
+                nextNp = {}
+                for pair in string.gmatch(v, "[^,]+") do
+                    local nk, nv = pair:match("^([%w_]+):([01])$")
+                    if nk == "normal" or nk == "elite" or nk == "guardian" or nk == "boss" then
+                        nextNp[nk] = (nv == "1")
+                    end
+                end
             elseif k == "fl" then
                 for pair in string.gmatch(v, "[^,]+") do
                     local fk, fv = pair:match("^([%w_]+):([01])$")
@@ -791,11 +1135,22 @@ local function ImportProfile(raw)
     s.globalScale = nextGs or 100
     if nextCw then s.chatWidth = nextCw end
     if nextCh then s.chatHeight = nextCh end
-    if nextMw then s.meterWidth = nextMw end
-    if nextMh then s.meterHeight = nextMh end
+    if nextMw or nextMh then
+        s.meterWidth, s.meterHeight = AW.ClampMeterSize(nextMw or s.meterWidth, nextMh or s.meterHeight)
+    end
     if nextPa then s.panelAlpha = nextPa end
     if nextBa then s.bannerAlpha = nextBa end
     if nextGd then s.grid = nextGd end
+    if nextCts then s.combatTextStyle = nextCts end
+    if nextCtsc then s.combatTextScale = nextCtsc end
+    if nextWpk then
+        s.worldPinKinds = s.worldPinKinds or { downed = true, boss = true, cache = true, guardian = true, loot = true, portal = true, ping = false }
+        for wk, wv in pairs(nextWpk) do s.worldPinKinds[wk] = wv end
+    end
+    if nextNp then
+        s.nameplates = s.nameplates or { normal = false, elite = true, guardian = true, boss = true }
+        for nk, nv in pairs(nextNp) do s.nameplates[nk] = nv end
+    end
     for fk, fv in pairs(nextFl) do s[fk] = fv end
     s.sizes = s.sizes or {}
     wipe(s.sizes)
@@ -829,6 +1184,7 @@ AW.Docked = Docked
 AW.Group = Group
 AW.DrawGrid = DrawGrid
 AW.SetEditing = SetEditing
+AW.SetPreviewAll = SetPreviewAll
 AW.Size = Size
 AW.ApplySize = ApplySize
 AW.SetChatSize = SetChatSize

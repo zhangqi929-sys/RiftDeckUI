@@ -4,6 +4,11 @@ local Texture, SetArt, Picture, Rotate, Text = AW.Texture, AW.SetArt, AW.Picture
 local Group, Compact = AW.Group, AW.Compact
 
 local WATCH_FULL_W = 400
+local KIND_ORDER = { "final", "boss", "rift" }
+local EMPTY = {}
+local VAULT_WARN = 10
+local VAULT_GOLD = { .95, .74, .18 }
+local VAULT_URGENT = { .98, .28, .20 }
 local BOSS_COLORS = {
     boss     = { .88, .16, .24 },
     final    = { .96, .18, .18 },
@@ -91,11 +96,10 @@ function AW.CreateBossWatch()
         row.frameArt:ClearAllPoints()
         row.frameArt:SetAllPoints(overlay)
 
-        -- Layer 5: Enraged crimson border pulse
+        -- Layer 3: Enraged crimson border pulse (strictly behind Layer 4 beveled bezel mask)
         local enrageGlow = CreateFrame("Frame", nil, row)
-        enrageGlow:SetPoint("TOPLEFT", row.health, "TOPLEFT", -2, 2)
-        enrageGlow:SetPoint("BOTTOMRIGHT", row.health, "BOTTOMRIGHT", 2, -2)
-        enrageGlow:SetFrameLevel(baseLevel + 5)
+        enrageGlow:SetAllPoints(row.health)
+        enrageGlow:SetFrameLevel(baseLevel + 3)
         enrageGlow:Hide()
         do
             local function Edge(p1, p2, w, h)
@@ -161,7 +165,7 @@ function AW.CreateBossWatch()
         return row
     end
 
-    local function PaintBossHealth(row, kind, share, enraged, countdown)
+    local function PaintBossHealth(row, kind, share, enraged, countdown, unitId)
         local c = BOSS_COLORS[kind]
         local red, green, blue = c[1], c[2], c[3]
         if kind == "guardian" and barStyle == "blade" then
@@ -169,11 +173,11 @@ function AW.CreateBossWatch()
         end
         row.health:SetStatusBarColor(red, green, blue)
         local targetVal = share or 0
-        if row.lastKind ~= kind or not row:IsShown() then
+        if row.lastKind ~= kind or row.lastUnitId ~= unitId or not row:IsShown() then
             row.shownShare, row.trailShare = targetVal, targetVal
             row.health:SetValue(targetVal)
             row.trail:SetValue(targetVal)
-            row.lastKind = kind
+            row.lastKind, row.lastUnitId = kind, unitId
         end
         row.targetShare = targetVal
         row.enraged = enraged == true
@@ -181,13 +185,25 @@ function AW.CreateBossWatch()
         row.tipColorR, row.tipColorG, row.tipColorB = (1 + red) * .5, (1 + green) * .5, (1 + blue) * .5
         row.glowColorR, row.glowColorG, row.glowColorB = red, green, blue
         local status = enraged and L("Enraged", "狂暴") or (kind == "final" and L("Final", "终局") or "")
-        row.status:SetText(countdown and AW.EncounterClock(countdown) or status)
-        if enraged or (countdown and countdown <= 10) then
-            row.status:SetTextColor(1, .58, .44)
-        else
-            row.status:SetTextColor(unpack(AW.fixed.gold))
+        local statusTxt = countdown and AW.EncounterClock(countdown) or status
+        if row.lastStatusTxt ~= statusTxt then
+            row.lastStatusTxt = statusTxt
+            row.status:SetText(statusTxt)
         end
-        row.percent:SetText(share and string.format("%d%%", math.floor(100 * share)) or "—")
+        local urgent = (enraged or (countdown and countdown <= 10)) and true or false
+        if row.lastStatusUrgent ~= urgent then
+            row.lastStatusUrgent = urgent
+            if urgent then
+                row.status:SetTextColor(1, .58, .44)
+            else
+                row.status:SetTextColor(unpack(AW.fixed.gold))
+            end
+        end
+        local pctTxt = share and string.format("%d%%", math.floor(100 * share)) or "—"
+        if row.lastPctTxt ~= pctTxt then
+            row.lastPctTxt = pctTxt
+            row.percent:SetText(pctTxt)
+        end
     end
 
     local function ShapeRow(row, isGuard)
@@ -245,6 +261,15 @@ function AW.CreateBossWatch()
 
     local function PaintGuardToggle(expanded, extraCount)
         local isBlade = (barStyle == "blade")
+        local themeId = AW.currentTheme.id
+        if guardSummary.lastExp == (expanded == true) and guardSummary.lastExtra == extraCount
+            and guardSummary.lastBlade == isBlade and guardSummary.lastTheme == themeId then
+            return
+        end
+        guardSummary.lastExp = expanded == true
+        guardSummary.lastExtra = extraCount
+        guardSummary.lastBlade = isBlade
+        guardSummary.lastTheme = themeId
         local tSpec = BAR_SPECS[isBlade and "blade" or "forged"].toggle
         guardSummary:SetSize(tSpec.w, tSpec.h)
         SetArt(guardSummary.bg, tSpec.art)
@@ -294,19 +319,101 @@ function AW.CreateBossWatch()
         GameTooltip:Show()
     end
 
+    -- Themed Goblin Treasury timer row (replaces native AZSVaultTimer when AZS_VAULT.st == "open")
+    local vaultRow = CreateFrame("Frame", nil, watch)
+    vaultRow:SetSize(WATCH_FULL_W, 32)
+    vaultRow:Hide()
+    do
+        local vBase = vaultRow:GetFrameLevel()
+        vaultRow.wellBg = Picture(vaultRow, MEDIA .. "shared\\bar-well-bg.blp", "BACKGROUND", 380, 20)
+        vaultRow.wellBg:SetPoint("TOPLEFT", vaultRow, "TOPLEFT", 10, -6)
+
+        vaultRow.bar = CreateFrame("StatusBar", nil, vaultRow)
+        vaultRow.bar:SetSize(380, 20)
+        vaultRow.bar:SetPoint("TOPLEFT", vaultRow, "TOPLEFT", 10, -6)
+        vaultRow.bar:SetFrameLevel(vBase + 2)
+        vaultRow.bar:SetStatusBarTexture(MEDIA .. "shared\\fill-forged.blp")
+        vaultRow.bar:SetStatusBarColor(VAULT_GOLD[1], VAULT_GOLD[2], VAULT_GOLD[3])
+        vaultRow.bar:SetMinMaxValues(0, 1)
+        vaultRow.bar:SetValue(1)
+
+        vaultRow.flash = vaultRow.bar:CreateTexture(nil, "OVERLAY")
+        vaultRow.flash:SetAllPoints(vaultRow.bar)
+        vaultRow.flash:SetTexture("Interface\\Buttons\\WHITE8X8")
+        vaultRow.flash:SetBlendMode("ADD")
+        vaultRow.flash:SetVertexColor(1, .88, .36)
+        vaultRow.flash:SetAlpha(0)
+        vaultRow.flashLeft = 0
+
+        local vOverlay = CreateFrame("Frame", nil, vaultRow)
+        vOverlay:SetAllPoints(vaultRow)
+        vOverlay:SetFrameLevel(vBase + 4)
+        vaultRow.frameArt = Texture(vOverlay, "forged-guard", "ARTWORK", WATCH_FULL_W, 32)
+        vaultRow.frameArt:ClearAllPoints()
+        vaultRow.frameArt:SetAllPoints(vOverlay)
+
+        local vTop = CreateFrame("Frame", nil, vaultRow)
+        vTop:SetAllPoints(vaultRow.bar)
+        vTop:SetFrameLevel(vBase + 6)
+        vaultRow.title = Text(vTop, "GameFontHighlightSmall", "gold", true)
+        vaultRow.title:SetPoint("LEFT", 16, 0)
+        vaultRow.title:SetText(L("Goblin Treasury", "哥布林宝库"))
+        vaultRow.info = Text(vTop, "GameFontHighlightSmall", "cream", true)
+        vaultRow.info:SetPoint("RIGHT", -28, 0)
+        vaultRow.info:SetJustifyH("RIGHT")
+        for _, lbl in ipairs({ vaultRow.title, vaultRow.info }) do
+            local vf, vs = lbl:GetFont()
+            if vf and vs then lbl:SetFont(vf, vs, "OUTLINE") end
+        end
+
+        vaultRow.crest = Picture(vTop, MEDIA .. "shared\\pin-vault.blp", "OVERLAY", 34, 34)
+        vaultRow.crest:ClearAllPoints()
+        vaultRow.crest:SetPoint("CENTER", vaultRow.bar, "RIGHT", 2, 0)
+    end
+
+    local function ShapeVaultRow()
+        local cfg = BAR_SPECS[barStyle == "blade" and "blade" or "forged"]
+        local spec = cfg.guard
+        if vaultRow.appliedShape == spec.art then return spec.h end
+        vaultRow.appliedShape = spec.art
+        vaultRow:SetSize(spec.w, spec.h)
+        SetArt(vaultRow.frameArt, spec.art)
+        vaultRow.wellBg:SetSize(spec.fillW, spec.fillH)
+        vaultRow.wellBg:ClearAllPoints()
+        vaultRow.wellBg:SetPoint("TOPLEFT", vaultRow, "TOPLEFT", spec.fillX, spec.fillY)
+        vaultRow.bar:SetSize(spec.fillW, spec.fillH)
+        vaultRow.bar:ClearAllPoints()
+        vaultRow.bar:SetPoint("TOPLEFT", vaultRow, "TOPLEFT", spec.fillX, spec.fillY)
+        vaultRow.bar:SetStatusBarTexture(cfg.fillTex)
+        return spec.h
+    end
+
+    local Update
+    local lastKeys = EMPTY
     guardSummary:SetScript("OnClick", function(self)
         guardSummary.showAll = not guardSummary.showAll
         PaintGuardToggle(guardSummary.showAll, guardSummary.extraCount or 2)
+        if Update then Update(lastKeys) end
         if GameTooltip:IsShown() and GameTooltip:IsOwned(self) then ShowGuardTooltip(self) end
     end)
     guardSummary:SetScript("OnEnter", ShowGuardTooltip)
     guardSummary:SetScript("OnLeave", function() GameTooltip:Hide() end)
     guardSummary:Hide()
 
-    local function Update(keys)
-        local settings, editing = AW.settings, AW.editing
+    local current, guards, seen, encPool = {}, {}, {}, {}
+    local function PooledEncounter(idx, unit, kind, hp, hpm, rawHp, rawHpm, keyIndex)
+        local e = encPool[idx]
+        if not e then e = {}; encPool[idx] = e end
+        e.data, e.kind, e.hp, e.hpm, e.rawHp, e.rawHpm, e.index = unit, kind, hp, hpm, rawHp, rawHpm, keyIndex
+        return e
+    end
+
+    Update = function(keys)
+        lastKeys = keys or EMPTY
+        local settings, editing = AW.settings, (AW.previewAll == true or AW.editing == true)
         local cfg = BAR_SPECS[barStyle == "blade" and "blade" or "forged"]
-        local current, guards, seen = {}, {}, {}
+        wipe(current); wipe(guards); wipe(seen)
+        local poolIdx = 0
         local function Add(unit, kind)
             local hp, hpm = tonumber(unit.hp), tonumber(unit.hpm)
             local id = tonumber(unit.id)
@@ -314,33 +421,38 @@ function AW.CreateBossWatch()
             local measured = hp and hp > 0 and hpm and hpm > 0
             if measured or (kind == "guardian" and id and id > 0 and (not hpm or hpm <= 0)) then
                 if id then seen[id] = true end
+                poolIdx = poolIdx + 1
                 local list = kind == "guardian" and guards or current
-                list[#list + 1] = { data = unit, kind = kind, hp = measured and hp or nil, hpm = measured and hpm or nil }
+                list[#list + 1] = PooledEncounter(poolIdx, unit, kind,
+                    measured and hp or nil, measured and hpm or nil,
+                    measured and unit.rawHp or nil, measured and unit.rawHpm or nil, nil)
             end
         end
         if settings.bossHealth then
-            for _, kind in ipairs({ "final", "boss", "rift" }) do
-                for _, boss in ipairs(AZS_UNITS or {}) do
+            local units = AZS_UNITS or EMPTY
+            for _, kind in ipairs(KIND_ORDER) do
+                for _, boss in ipairs(units) do
                     if boss.kind == kind then Add(boss, kind) end
                 end
             end
-            for index, key in ipairs(keys) do
+            for index, key in ipairs(lastKeys) do
                 local hp, hpm
                 if not (key.id and seen[key.id]) then
                     hp, hpm = key.hp, key.hpm
                     if key.id then seen[key.id] = true end
                 end
-                current[#current + 1] = { data = key, kind = "key", hp = hp, hpm = hpm, index = index }
+                poolIdx = poolIdx + 1
+                current[#current + 1] = PooledEncounter(poolIdx, key, "key", hp, hpm, nil, nil, index)
             end
             local run = AZS_ZONE and AZS_ZONE.run
-            for _, lair in ipairs(AZS_GetLairs and AZS_GetLairs() or AZS_LAIRS or {}) do
+            for _, lair in ipairs((AZS_GetLairs and AZS_GetLairs()) or AZS_LAIRS or EMPTY) do
                 if lair.state == "awake" and (not lair.runId or not run or lair.runId == run) then
                     Add(lair, "guardian")
                 end
             end
         end
         local extra = math.max(0, #guards - 1)
-        if extra == 0 then guardSummary.showAll = false end
+        if not editing and extra == 0 then guardSummary.showAll = false end
         local targetGuid = UnitGUID("target")
         local targetId = targetGuid and tonumber(targetGuid:sub(-6), 16)
         if extra > 0 and targetId then
@@ -362,21 +474,31 @@ function AW.CreateBossWatch()
             local boss, kind = encounter.data, encounter.kind
             local isGuard = (kind == "guardian")
             local rowH = ShapeRow(row, isGuard)
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, -yOff)
+            if row.lastYOff ~= yOff then
+                row.lastYOff = yOff
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, -yOff)
+            end
             local share = encounter.hp and math.min(1, encounter.hp / encounter.hpm)
             local prefix = kind == "rift" and L("Crystal  ", "水晶  ") or isGuard and L("Guard  ", "守卫  ") or ""
             local name = prefix .. (boss.name or "")
             if kind == "key" then
                 name = boss.name and (L("Key  ", "钥匙  ") .. boss.name) or L("Dungeon key boss", "地牢钥匙首领")
-                if not boss.name and #keys > 1 then name = name .. " " .. encounter.index end
+                if not boss.name and #lastKeys > 1 then name = name .. " " .. encounter.index end
             end
-            row.name:SetText(name)
+            if row.lastName ~= name then
+                row.lastName = name
+                row.name:SetText(name)
+            end
             row.key = kind == "key" and boss or nil
             row.link:SetShown(row.key ~= nil)
-            PaintBossHealth(row, kind, share, not isGuard and tonumber(boss.state) == 1, row.key and boss.left)
-            row.value:SetText(share and Compact(encounter.hp) or L("Health unknown", "血量未知"))
-            row:Show()
+            PaintBossHealth(row, kind, share, not isGuard and tonumber(boss.state) == 1, row.key and boss.left, boss.id or name)
+            local valTxt = share and Compact(encounter.hp, encounter.rawHp) or L("Health unknown", "血量未知")
+            if row.lastValTxt ~= valTxt then
+                row.lastValTxt = valTxt
+                row.value:SetText(valTxt)
+            end
+            if not row:IsShown() then row:Show() end
             local nextEnc = current[idx + 1]
             local nextIsGuard = nextEnc and nextEnc.kind == "guardian"
             if isGuard then
@@ -390,28 +512,46 @@ function AW.CreateBossWatch()
         if count == 0 and editing then
             local preview1 = BossRow(1)
             local h1 = ShapeRow(preview1, false)
-            preview1:ClearAllPoints()
-            preview1:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, 0)
+            if preview1.lastYOff ~= 0 then
+                preview1.lastYOff = 0
+                preview1:ClearAllPoints()
+                preview1:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, 0)
+            end
             preview1.key = nil
             preview1.link:Hide()
-            preview1.name:SetText(L("Boss health", "首领血条 1"))
-            PaintBossHealth(preview1, "boss", .72)
+            preview1.lastName = L("Boss Preview", "首领血条 1")
+            preview1.name:SetText(preview1.lastName)
+            PaintBossHealth(preview1, "boss", .72, false, nil, "preview1")
+            preview1.lastValTxt = "720k"
             preview1.value:SetText("720k")
             preview1:Show()
 
             extra = 2
             firstGuard = 2
-            local preview2 = BossRow(2)
-            ShapeRow(preview2, true)
-            preview2:ClearAllPoints()
-            preview2:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, -(h1 + cfg.bossToGuardGap))
-            preview2.key = nil
-            preview2.link:Hide()
-            preview2.name:SetText(L("Guard  Preview", "守卫  血条 2"))
-            PaintBossHealth(preview2, "guardian", .46)
-            preview2.value:SetText("460k")
-            preview2:Show()
-            count = 2
+            local py = h1 + cfg.bossToGuardGap
+            local pGuards = guardSummary.showAll and 3 or 1
+            for gi = 1, pGuards do
+                local prow = BossRow(1 + gi)
+                local gh = ShapeRow(prow, true)
+                if prow.lastYOff ~= py then
+                    prow.lastYOff = py
+                    prow:ClearAllPoints()
+                    prow:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, -py)
+                end
+                prow.key = nil
+                prow.link:Hide()
+                local pname = string.format(L("Guard  Preview %d", "守卫  预览 %d"), gi)
+                prow.lastName = pname
+                prow.name:SetText(pname)
+                local pShare = gi == 1 and .46 or (gi == 2 and .78 or .31)
+                PaintBossHealth(prow, "guardian", pShare, false, nil, "preview_g" .. gi)
+                prow.lastValTxt = string.format("%dk", math.floor(pShare * 1000))
+                prow.value:SetText(prow.lastValTxt)
+                prow:Show()
+                py = py + gh - 1
+            end
+            count = 1 + pGuards
+            yOff = py
         end
         for i = count + 1, #bosses do bosses[i]:Hide() end
         lastVisibleRow = count > 0 and bosses[count] or nil
@@ -426,6 +566,28 @@ function AW.CreateBossWatch()
                 guardSummary:SetPoint("TOP", anchorRow, "BOTTOM", 0, 4)
             end
             PaintGuardToggle(guardSummary.showAll, extra)
+        end
+
+        -- Themed Goblin Treasury bar stacked cleanly below active rows
+        local v = AZS_VAULT
+        if v and v.st == "open" then
+            local got, of = tonumber(v.got) or 0, tonumber(v.of) or 0
+            if vaultRow.lastOpen and got > (vaultRow.lastGot or 0) then
+                vaultRow.flashLeft = .6
+            end
+            vaultRow.lastOpen, vaultRow.lastGot = true, got
+            ShapeVaultRow()
+            local vOff = yOff + ((extra > 0 and barStyle ~= "blade") and 34 or (count > 0 and 4 or 0))
+            if vaultRow.lastYOff ~= vOff then
+                vaultRow.lastYOff = vOff
+                vaultRow:ClearAllPoints()
+                vaultRow:SetPoint("TOPLEFT", watch, "TOPLEFT", 0, -vOff)
+            end
+            if not vaultRow:IsShown() then vaultRow:Show() end
+            lastVisibleRow = vaultRow
+        else
+            vaultRow.lastOpen = false
+            if vaultRow:IsShown() then vaultRow:Hide() end
         end
     end
 
@@ -478,12 +640,47 @@ function AW.CreateBossWatch()
                 end
             end
         end
+        if vaultRow:IsShown() then
+            local v = AZS_VAULT
+            if v and v.st == "open" then
+                local paused = AZS_RUN and (AZS_RUN.ph == "paused" or AZS_RUN.ph == "choosing")
+                local baseLeft = tonumber(v.left) or 0
+                local elapsed = paused and 0 or math.max(0, clock - (v.at or clock))
+                local left = math.max(0, baseLeft - elapsed)
+                local secs = math.max(.1, tonumber(v.secs) or 1)
+                vaultRow.bar:SetValue(math.max(0, math.min(1, left / secs)))
+                local secInt = math.ceil(left)
+                local got, of = tonumber(v.got) or 0, tonumber(v.of) or 0
+                if vaultRow.lastSec ~= secInt or vaultRow.lastShownGot ~= got or vaultRow.lastShownOf ~= of then
+                    vaultRow.lastSec, vaultRow.lastShownGot, vaultRow.lastShownOf = secInt, got, of
+                    vaultRow.info:SetText(string.format("%d / %d  ·  %s", got, of, AW.EncounterClock(left)))
+                end
+                if left <= VAULT_WARN then
+                    local p = .5 + .5 * math.sin(clock * 8)
+                    vaultRow.bar:SetStatusBarColor(
+                        VAULT_GOLD[1] + (VAULT_URGENT[1] - VAULT_GOLD[1]) * p,
+                        VAULT_GOLD[2] + (VAULT_URGENT[2] - VAULT_GOLD[2]) * p,
+                        VAULT_GOLD[3] + (VAULT_URGENT[3] - VAULT_GOLD[3]) * p)
+                    vaultRow.urgentTint = true
+                elseif vaultRow.urgentTint ~= false then
+                    vaultRow.urgentTint = false
+                    vaultRow.bar:SetStatusBarColor(VAULT_GOLD[1], VAULT_GOLD[2], VAULT_GOLD[3])
+                end
+                if vaultRow.flashLeft > 0 then
+                    vaultRow.flashLeft = math.max(0, vaultRow.flashLeft - delta)
+                    vaultRow.flash:SetAlpha((vaultRow.flashLeft / .6) * .78)
+                end
+            end
+        end
     end
 
     local function ApplyBarStyle(style)
         style = (style == "blade") and "blade" or "forged"
         barStyle = style
         for i = 1, #bosses do bosses[i].appliedShape = nil end
+        vaultRow.appliedShape = nil
+        if vaultRow:IsShown() then ShapeVaultRow() end
+        guardSummary.lastBlade = nil
         PaintGuardToggle(guardSummary.showAll, guardSummary.extraCount or 2)
     end
 
@@ -493,6 +690,7 @@ function AW.CreateBossWatch()
         animate = Animate,
         applyBarStyle = ApplyBarStyle,
         anchorTarget = function()
+            if vaultRow:IsShown() then return vaultRow end
             if barStyle ~= "blade" and guardSummary:IsShown() then return guardSummary end
             return lastVisibleRow
         end,

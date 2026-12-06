@@ -3,12 +3,93 @@ local MEDIA, L = AW.MEDIA, AW.L
 local Tint, Texture, SetArt, Picture, Rotate, Text = AW.Tint, AW.Texture, AW.SetArt, AW.Picture, AW.Rotate, AW.Text
 local Group, StatusBar, Compact, SmoothBar = AW.Group, AW.StatusBar, AW.Compact, AW.SmoothBar
 
-local RANK_GEM_COLORS = {
-    worldboss = { 1, .35, .30 },
-    rareelite = { .98, .76, .32 },
-    elite = { .98, .82, .38 },
-    rare = { .55, .86, 1 },
+local EMPTY = {}
+local VOICE_ICON = "Interface\\AzerothSurvivors\\Voice\\"
+
+local RANK_GEM_SET = {
+    worldboss = true,
+    rareelite = true,
+    elite = true,
+    rare = true,
 }
+
+-- Shared co-op voice & peer latency state (AZS.OnAcct "voice" / "net")
+local voiceState = { on = false, muted = false, deaf = false, talking = false, peers = {}, count = 0 }
+local playerVoiceInfo = { link = "connected", speaking = false, quiet = false }
+local netPeers = {}
+
+if AZS and AZS.OnAcct then
+    AZS.OnAcct("voice", function(line)
+        local f = {}
+        for k, v in string.gmatch(line or "", "(%w+)=([^;]*)") do f[k] = v end
+        voiceState.on = f.on == "1"
+        voiceState.deaf = f.deaf == "1"
+        voiceState.muted = f.muted == "1"
+        voiceState.talking = f.talking == "1"
+        wipe(voiceState.peers)
+        local n = 0
+        for name, link, speaking, quiet in string.gmatch(f.peers or "", "([^:,]+):(%a+):(%d):(%d)") do
+            voiceState.peers[string.lower(name)] = { link = link, speaking = speaking == "1", quiet = quiet == "1" }
+            n = n + 1
+        end
+        voiceState.count = n
+    end)
+    AZS.OnAcct("net", function(msg)
+        wipe(netPeers)
+        local peers = string.match(msg or "", ";peers=([^;]*)") or ""
+        for name, path, ms in string.gmatch(peers, "([^,:]+):([DR]):([^,]*)") do
+            netPeers[string.lower(name)] = { name = name, direct = path == "D", ms = tonumber(ms) }
+        end
+    end)
+end
+
+local function CreateVoiceBadge(parent, size, namePrefix)
+    local badge = CreateFrame("Frame", nil, parent)
+    badge:SetSize(size, size)
+    badge:SetFrameLevel(parent:GetFrameLevel() + 4)
+    badge.rim = badge:CreateTexture(namePrefix .. "Rim", "BORDER")
+    badge.rim:SetAllPoints(badge)
+    SetPortraitToTexture(namePrefix .. "Rim", "Interface\\Buttons\\WHITE8X8")
+    badge.rim:SetVertexColor(1, .80, .28)
+    badge.disc = badge:CreateTexture(namePrefix .. "Disc", "ARTWORK")
+    badge.disc:SetPoint("TOPLEFT", badge, "TOPLEFT", 1.5, -1.5)
+    badge.disc:SetPoint("BOTTOMRIGHT", badge, "BOTTOMRIGHT", -1.5, 1.5)
+    SetPortraitToTexture(namePrefix .. "Disc", "Interface\\Buttons\\WHITE8X8")
+    badge.disc:SetVertexColor(.07, .06, .04)
+    badge.icon = badge:CreateTexture(nil, "OVERLAY")
+    badge.icon:SetPoint("TOPLEFT", badge, "TOPLEFT", 3.5, -3.5)
+    badge.icon:SetPoint("BOTTOMRIGHT", badge, "BOTTOMRIGHT", -3.5, 3.5)
+    badge.icon:SetTexture(VOICE_ICON .. "Speaker")
+    badge.cross = badge:CreateTexture(nil, "OVERLAY")
+    badge.cross:SetAllPoints(badge.icon)
+    badge.cross:SetTexture(VOICE_ICON .. "Slash")
+    badge.cross:Hide()
+    badge:Hide()
+    return badge
+end
+
+local function PaintVoiceBadge(badge, info)
+    if not badge then return end
+    if not info then
+        if badge:IsShown() then badge:Hide() end
+        return
+    end
+    badge.cross:SetShown(info.quiet == true)
+    if info.speaking and not info.quiet then
+        badge.icon:SetVertexColor(.30, 1, .35)
+        badge.rim:SetVertexColor(.35, 1, .45)
+        badge:SetAlpha(1)
+    elseif info.link == "connected" then
+        badge.icon:SetVertexColor(1, 1, 1)
+        badge.rim:SetVertexColor(1, .80, .28)
+        badge:SetAlpha(.92)
+    else
+        badge.icon:SetVertexColor(.60, .64, .70)
+        badge.rim:SetVertexColor(.50, .54, .60)
+        badge:SetAlpha(.65)
+    end
+    if not badge:IsShown() then badge:Show() end
+end
 
 -- Single-source-of-truth geometry matching build_hud_vector_blp.ps1 (2x SVG -> BLP2)
 local UNIT_SPECS = {
@@ -133,7 +214,6 @@ local function StyleUnitLayout(frame, style, hasRes)
     frame.level:ClearAllPoints()
     frame.value:ClearAllPoints()
     frame.percent:ClearAllPoints()
-    frame.shieldText:ClearAllPoints()
 
     if isBlade then
         if isPlayer then
@@ -150,9 +230,6 @@ local function StyleUnitLayout(frame, style, hasRes)
 
             frame.percent:SetPoint("RIGHT", health, "RIGHT", -12, 0)
             frame.percent:SetJustifyH("RIGHT")
-
-            frame.shieldText:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -24, -24)
-            frame.shieldText:SetJustifyH("RIGHT")
         else
             frame.level:SetPoint("TOPLEFT", frame, "TOPLEFT", 28, -32)
             frame.level:SetJustifyH("LEFT")
@@ -167,9 +244,6 @@ local function StyleUnitLayout(frame, style, hasRes)
 
             frame.percent:SetPoint("RIGHT", health, "RIGHT", -10, 0)
             frame.percent:SetJustifyH("RIGHT")
-
-            frame.shieldText:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 28, -24)
-            frame.shieldText:SetJustifyH("LEFT")
         end
     else
         if isPlayer then
@@ -186,9 +260,6 @@ local function StyleUnitLayout(frame, style, hasRes)
 
             frame.percent:SetPoint("RIGHT", health, "RIGHT", -7, 0)
             frame.percent:SetJustifyH("RIGHT")
-
-            frame.shieldText:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -16, -28)
-            frame.shieldText:SetJustifyH("RIGHT")
         else
             frame.name:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -36)
             frame.name:SetWidth(116)
@@ -203,9 +274,6 @@ local function StyleUnitLayout(frame, style, hasRes)
 
             frame.percent:SetPoint("RIGHT", health, "RIGHT", -10, 0)
             frame.percent:SetJustifyH("RIGHT")
-
-            frame.shieldText:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 16, -28)
-            frame.shieldText:SetJustifyH("LEFT")
         end
     end
 
@@ -316,13 +384,97 @@ local function BuildUnitFrame(key, point, x)
     frame.level = Text(textOverlay, "GameFontHighlightSmall", "gold", true)
     frame.value = Text(textOverlay, "GameFontHighlightSmall", "cream", true)
     frame.percent = Text(textOverlay, "GameFontHighlightSmall", "gold", true)
-    frame.shieldText = Text(textOverlay, "GameFontHighlightSmall", "cream", true)
-    for _, lbl in ipairs({ frame.name, frame.level, frame.value, frame.percent, frame.shieldText }) do
+    for _, lbl in ipairs({ frame.name, frame.level, frame.value, frame.percent }) do
         local f, s = lbl:GetFont()
         if f and s then
             local targetSize = lbl == frame.name and math.min(17, math.floor(s * 1.22 + .5)) or math.min(14, math.floor(s * 1.22 + .5))
             lbl:SetFont(f, targetSize, "OUTLINE")
         end
+    end
+
+    if isPlayer then
+        frame.voiceBadge = CreateVoiceBadge(textOverlay, 20, "RiftDeckUIPlayerVoice")
+        frame.voiceBadge:SetPoint("TOPRIGHT", frame.portrait, "TOPRIGHT", 6, 4)
+
+        -- Compact themed voice controls docked above player portrait (replaces masked AZSVoiceBar)
+        local vbar = CreateFrame("Frame", nil, frame)
+        vbar:SetSize(92, 22)
+        vbar:SetPoint("BOTTOM", frame.portrait, "TOP", 6, 10)
+        vbar:SetFrameLevel(baseLevel + 10)
+        vbar:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        vbar:SetBackdropColor(.05, .07, .11, .94)
+        Tint(vbar, "SetBackdropBorderColor", "edge")
+        vbar:EnableMouse(true)
+        vbar:EnableMouseWheel(true)
+        vbar:Hide()
+
+        local function VoiceBtn(x, tex, tipFn, clickFn)
+            local b = CreateFrame("Button", nil, vbar)
+            b:SetSize(20, 18)
+            b:SetPoint("LEFT", vbar, "LEFT", x, 0)
+            local hl = b:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            hl:SetTexture(1, 1, 1, .16)
+            b.icon = b:CreateTexture(nil, "ARTWORK")
+            b.icon:SetSize(14, 14)
+            b.icon:SetPoint("CENTER")
+            b.icon:SetTexture(VOICE_ICON .. tex)
+            b.cross = b:CreateTexture(nil, "OVERLAY")
+            b.cross:SetAllPoints(b.icon)
+            b.cross:SetTexture(VOICE_ICON .. "Slash")
+            b.cross:Hide()
+            b:SetScript("OnClick", clickFn)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:ClearLines()
+                tipFn()
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            return b
+        end
+
+        vbar.mic = VoiceBtn(4, "Mic", function()
+            GameTooltip:AddLine(voiceState.muted and L("Unmute microphone", "取消静音") or L("Mute microphone", "静音麦克风"), unpack(AW.currentTheme.gold))
+        end, function()
+            if AZS_ToggleVoiceMute then AZS_ToggleVoiceMute()
+            elseif AZS and AZS.SendCommand then AZS.SendCommand("voice mute") end
+        end)
+        vbar.spk = VoiceBtn(26, "Speaker", function()
+            GameTooltip:AddLine(voiceState.deaf and L("Unmute voice audio", "恢复语音声音") or L("Deafen voice audio", "屏蔽语音声音"), unpack(AW.currentTheme.gold))
+        end, function()
+            if AZS and AZS.SendCommand then AZS.SendCommand("voice deaf") end
+        end)
+        vbar.volText = Text(vbar, "GameFontHighlightSmall", "cream", true)
+        do
+            local vf = vbar.volText:GetFont()
+            if vf then vbar.volText:SetFont(vf, 10, "OUTLINE") end
+        end
+        vbar.volText:SetPoint("RIGHT", vbar, "RIGHT", -5, 0)
+        vbar.volText:SetJustifyH("RIGHT")
+
+        local function StepVolume(delta)
+            local cur = math.floor(((AZS_GetVoiceVolume and AZS_GetVoiceVolume()) or 1) * 100 + .5)
+            local nxt = math.max(0, math.min(100, cur + delta))
+            if AZS_SetVoiceVolume then AZS_SetVoiceVolume(nxt / 100) end
+            vbar.volText:SetFormattedText("%d%%", nxt)
+        end
+        vbar.vol = VoiceBtn(48, "Volume", function()
+            local cur = math.floor(((AZS_GetVoiceVolume and AZS_GetVoiceVolume()) or 1) * 100 + .5)
+            GameTooltip:AddLine(string.format(L("Voice volume: %d%%", "语音音量：%d%%"), cur), unpack(AW.currentTheme.gold))
+            GameTooltip:AddLine(L("Click or scroll wheel to adjust", "点击或滚轮调节音量"), .82, .88, .94)
+        end, function()
+            local cur = math.floor(((AZS_GetVoiceVolume and AZS_GetVoiceVolume()) or 1) * 100 + .5)
+            local nxt = cur >= 100 and 25 or math.min(100, cur + 25)
+            if AZS_SetVoiceVolume then AZS_SetVoiceVolume(nxt / 100) end
+            vbar.volText:SetFormattedText("%d%%", nxt)
+        end)
+        vbar:SetScript("OnMouseWheel", function(_, d) StepVolume(d > 0 and 5 or -5) end)
+        frame.voiceBar = vbar
     end
 
     local button = CreateFrame("Button", nil, frame)
@@ -404,6 +556,24 @@ function AW.CreateUnitFrames()
         combo:Hide()
         player.combo = combo
 
+        -- Warlock Soul Shards (灵魂碎片 · 5格，接入 AZS_POWER.shards)
+        local shards = CreateFrame("Frame", nil, player)
+        shards:SetSize(136, 11)
+        shards:SetFrameLevel(resLevel)
+        shards.points = {}
+        for i = 1, 5 do
+            local point = CreateFrame("StatusBar", nil, shards)
+            point:SetSize(25, 11)
+            point:SetStatusBarTexture(MEDIA .. "shared\\fill-pip-gold.blp")
+            point:SetStatusBarColor(.74, .38, 1)
+            point:SetMinMaxValues(0, 1)
+            point:SetValue(0)
+            point:SetPoint("LEFT", shards, "LEFT", (i - 1) * 28, 0)
+            shards.points[i] = point
+        end
+        shards:Hide()
+        player.shards = shards
+
         -- Monk Storm Chi (风暴真气 · 4格，按需自动显隐)
         local chi = CreateFrame("Frame", nil, player)
         chi:SetSize(136, 11)
@@ -421,6 +591,7 @@ function AW.CreateUnitFrames()
         end
         chi:Hide()
         player.chi = chi
+        player.resBars = { rage, combo, shards, chi }
     end
 
     local target = BuildUnitFrame("target", "TOPRIGHT", -23)
@@ -428,7 +599,7 @@ function AW.CreateUnitFrames()
     local vignetteAlpha = 0
 
     local function UpdateUnit(frame, unit, hp, maximum, level, shield, bell)
-        local editing = AW.editing
+        local editing = (AW.previewAll == true or AW.editing == true)
         if not UnitExists(unit) then
             frame.guid = nil
             frame.portrait:Hide()
@@ -436,7 +607,6 @@ function AW.CreateUnitFrames()
             if frame.bell then frame.bell:Hide() end
             if frame.rankGem then frame.rankGem:Hide() end
             if frame.lowGlow then frame.lowGlow:SetAlpha(0) end
-            frame.shieldText:SetText("")
             if editing then
                 frame.name:SetText(frame.title)
                 frame.level:SetText("")
@@ -461,7 +631,7 @@ function AW.CreateUnitFrames()
         end
         if frame.rankGem then
             local rank = UnitClassification(unit)
-            if rank and RANK_GEM_COLORS[rank] then
+            if rank and RANK_GEM_SET[rank] then
                 if rank == "rare" then
                     frame.rankGem:SetVertexColor(.68, .88, 1)
                 else
@@ -489,6 +659,9 @@ function AW.CreateUnitFrames()
         frame.percent:SetText(string.format("%d%%", math.floor(share * 100 + .5)))
 
         shield = shield or 0
+        if frame.isPlayer and shield <= 0 and AW.previewAll == true and not (AZS_RUN and AZS_RUN.ph) then
+            shield = math.floor(total * .22)
+        end
         frame.shield:SetShown(shield > 0)
         if shield > 0 then
             local sShare = math.min(1, shield / total)
@@ -509,29 +682,32 @@ function AW.CreateUnitFrames()
         else
             frame.value:SetText(Compact(current))
         end
-        frame.shieldText:SetText("")
         frame:Show()
     end
 
     local function UpdatePlayerResources(run, now)
         local runId = AZS_ZONE and AZS_ZONE.run
-        local value
-        if player.portrait:IsShown() and run ~= player.departedRun
-            and (not AZS_ZONE_UPDATED or (AZS_RUN_UPDATED and AZS_RUN_UPDATED >= AZS_ZONE_UPDATED)) then
-            value = tonumber(run.pv)
-        end
+        local runFresh = not AZS_ZONE_UPDATED or (AZS_RUN_UPDATED and AZS_RUN_UPDATED >= AZS_ZONE_UPDATED)
+        local canShow = player.portrait:IsShown() and run ~= player.departedRun and runFresh
+        local pv = canShow and tonumber(run.pv) or nil
+        local power = canShow and AZS_POWER or nil
         local isBlade = (player.barStyle == "blade")
-        local rage, combo = player.rage, player.combo
-        if value and run.proc == "bloodrage" then
-            value = math.max(0, math.min(100, value))
+        local rage, combo, shards, chi = player.rage, player.combo, player.shards, player.chi
+
+        local rageVal = (power and power.rage ~= nil and tonumber(power.rage)) or (pv and run.proc == "bloodrage" and pv) or nil
+        if not rageVal and AW.previewAll == true and not (AZS_RUN and AZS_RUN.ph) then
+            rageVal = 68
+        end
+        if rageVal then
+            rageVal = math.max(0, math.min(100, rageVal))
             if rage.runId ~= runId then rage.previous, rage.flashUntil = nil, nil end
             local previous = rage.previous
-            if (value == 100 and previous ~= 100) or (previous and previous < 100 and previous - value >= 65) then
+            if (rageVal == 100 and previous ~= 100) or (previous and previous < 100 and previous - rageVal >= 65) then
                 rage.flashUntil = now + .35
             end
-            rage.runId, rage.previous = runId, value
-            rage:SetValue(value)
-            rage.value:SetFormattedText("%d / 100", math.floor(value))
+            rage.runId, rage.previous = runId, rageVal
+            rage:SetValue(rageVal)
+            rage.value:SetFormattedText("%d / 100", math.floor(rageVal))
             rage.glint:SetAlpha(math.max(0, (rage.flashUntil or now) - now))
             rage:Show()
         else
@@ -539,22 +715,24 @@ function AW.CreateUnitFrames()
             rage:Hide()
         end
         rage.value:SetShown(rage:IsShown() and not isBlade)
-        if value and run.proc == "seal_fate" then
-            for i, point in ipairs(combo.points) do point:SetValue(value >= i and 1 or 0) end
+
+        local comboVal = (power and power.combo ~= nil and tonumber(power.combo)) or (pv and run.proc == "seal_fate" and pv) or nil
+        if comboVal then
+            for i, point in ipairs(combo.points) do point:SetValue(comboVal >= i and 1 or 0) end
             combo:Show()
         else
             combo:Hide()
         end
 
-        local chi = player.chi
-        local chiVal
-        if player.portrait:IsShown() and run ~= player.departedRun then
-            if AZS_POWER and AZS_POWER.storm_chi ~= nil then
-                chiVal = tonumber(AZS_POWER.storm_chi)
-            elseif value and run.proc == "storm_chi" then
-                chiVal = value
-            end
+        local shardVal = power and power.shards ~= nil and tonumber(power.shards) or nil
+        if shardVal then
+            for i, point in ipairs(shards.points) do point:SetValue(shardVal >= i and 1 or 0) end
+            shards:Show()
+        else
+            shards:Hide()
         end
+
+        local chiVal = (power and power.storm_chi ~= nil and tonumber(power.storm_chi)) or (pv and run.proc == "storm_chi" and pv) or nil
         if chiVal then
             for i, point in ipairs(chi.points) do point:SetValue(chiVal >= i and 1 or 0) end
             chi:Show()
@@ -562,7 +740,7 @@ function AW.CreateUnitFrames()
             chi:Hide()
         end
 
-        local hasRes = rage:IsShown() or combo:IsShown() or chi:IsShown()
+        local hasRes = rage:IsShown() or combo:IsShown() or shards:IsShown() or chi:IsShown()
         local spec = UNIT_SPECS[isBlade and "blade" or "forged"]
         local resX, resY, resW, resH = spec.resX, spec.resY, spec.resW, spec.resH
         if player.lastHasRes ~= hasRes or player.lastResStyle ~= player.barStyle then
@@ -570,20 +748,24 @@ function AW.CreateUnitFrames()
             StyleUnitLayout(player, player.barStyle, hasRes)
 
             rage:SetSize(resW, resH)
-            rage:ClearAllPoints()
-            rage:SetPoint("TOPLEFT", player, "TOPLEFT", resX, resY)
             rage:SetStatusBarTexture(spec.fillTex)
             rage:SetStatusBarColor(spec.rageCol[1], spec.rageCol[2], spec.rageCol[3])
 
             local cPipW = math.floor((resW - 12) / 5)
             combo:SetSize(resW, resH)
-            combo:ClearAllPoints()
-            combo:SetPoint("TOPLEFT", player, "TOPLEFT", resX, resY)
             for idx, pt in ipairs(combo.points) do
                 pt:SetStatusBarTexture(spec.pipTex)
                 pt:SetSize(cPipW, resH)
                 pt:ClearAllPoints()
                 pt:SetPoint("LEFT", combo, "LEFT", (idx - 1) * (cPipW + 3), 0)
+            end
+
+            shards:SetSize(resW, resH)
+            for idx, pt in ipairs(shards.points) do
+                pt:SetStatusBarTexture(spec.pipTex)
+                pt:SetSize(cPipW, resH)
+                pt:ClearAllPoints()
+                pt:SetPoint("LEFT", shards, "LEFT", (idx - 1) * (cPipW + 3), 0)
             end
 
             local chiPipW = math.floor((resW - 9) / 4)
@@ -595,10 +777,46 @@ function AW.CreateUnitFrames()
                 pt:SetPoint("LEFT", chi, "LEFT", (idx - 1) * (chiPipW + 3), 0)
             end
         end
-        if chi:IsShown() then
-            local stackOffset = (rage:IsShown() or combo:IsShown()) and -13 or 0
-            chi:ClearAllPoints()
-            chi:SetPoint("TOPLEFT", player, "TOPLEFT", resX, resY + stackOffset)
+
+        local stackIdx = 0
+        for idx = 1, #player.resBars do
+            local bar = player.resBars[idx]
+            if bar:IsShown() then
+                local off = -13 * stackIdx
+                if bar._stackOff ~= off or bar._stackStyle ~= player.barStyle then
+                    bar._stackOff, bar._stackStyle = off, player.barStyle
+                    bar:ClearAllPoints()
+                    bar:SetPoint("TOPLEFT", player, "TOPLEFT", resX, resY + off)
+                end
+                stackIdx = stackIdx + 1
+            end
+        end
+        player.resStackCount = stackIdx
+    end
+
+    local function UpdatePlayerVoice()
+        if not player.voiceBadge then return end
+        local showBadge = voiceState.on and voiceState.count > 0
+        if showBadge then
+            playerVoiceInfo.speaking = voiceState.talking
+            playerVoiceInfo.quiet = voiceState.muted
+        end
+        PaintVoiceBadge(player.voiceBadge, showBadge and playerVoiceInfo or nil)
+        local vbar = player.voiceBar
+        if not vbar then return end
+        vbar:SetShown(voiceState.on == true)
+        if not voiceState.on then return end
+        if voiceState.talking and not voiceState.muted then
+            vbar.mic.icon:SetVertexColor(.35, 1, .35)
+        else
+            vbar.mic.icon:SetVertexColor(1, 1, 1)
+        end
+        vbar.mic.cross:SetShown(voiceState.muted == true)
+        vbar.spk.cross:SetShown(voiceState.deaf == true)
+        local vol = math.floor(((AZS_GetVoiceVolume and AZS_GetVoiceVolume()) or 1) * 100 + .5)
+        if vbar.lastVol ~= vol then
+            vbar.lastVol = vol
+            vbar.volText:SetFormattedText("%d%%", vol)
         end
     end
 
@@ -606,11 +824,12 @@ function AW.CreateUnitFrames()
         UpdateUnit(player, "player", tonumber(run.hp), tonumber(run.hpm), tonumber(run.lvl),
             tonumber(run.sh), tonumber(run.bsh))
         UpdatePlayerResources(run, now)
+        UpdatePlayerVoice()
         UpdateUnit(target, "target", nil, nil, nil, UnitGetTotalAbsorbs and UnitGetTotalAbsorbs("target"))
     end
 
     local function Animate(delta, clock)
-        local editing = AW.editing
+        local editing = AW.editing or AW.previewAll
         local hpShare = player.health.targetValue or 1
         if player:IsShown() then
             SmoothBar(player.health, delta)
@@ -772,6 +991,9 @@ local function BuildPartySlot(parent, index)
     slot.alert = alert
 
     function slot:SetAlertShown(tex)
+        local key = tex or false
+        if self.lastAlertTex == key then return end
+        self.lastAlertTex = key
         local w = tex and 94 or 114
         local nw = tex and 50 or 66
         self.health:SetWidth(w)
@@ -795,7 +1017,7 @@ local function BuildPartySlot(parent, index)
     local well = Texture(portraitSeat, "rift-well", "BACKGROUND", 36, 36)
     well:SetVertexColor(.08, .12, .16, .92)
 
-    slot.portrait = portraitSeat:CreateTexture(nil, "ARTWORK")
+    slot.portrait = portraitSeat:CreateTexture("RiftDeckUIPartyPortrait" .. index, "ARTWORK")
     slot.portrait:SetSize(30, 30)
     slot.portrait:SetPoint("CENTER")
 
@@ -816,10 +1038,31 @@ local function BuildPartySlot(parent, index)
     slot.leader:SetPoint("TOPLEFT", portraitSeat, "TOPLEFT", -2, 2)
     slot.leader:Hide()
 
+    slot.voiceBadge = CreateVoiceBadge(ringFrame, 17, "RiftDeckUIPartyVoice" .. index)
+    slot.voiceBadge:SetPoint("TOPRIGHT", portraitSeat, "TOPRIGHT", 3, 3)
+
+    slot.netText = Text(bezel, "GameFontHighlightSmall", "cream", true)
+    slot.netText:SetShadowOffset(0, 0)
+    do
+        local nf = slot.netText:GetFont()
+        if nf then slot.netText:SetFont(nf, 9, "OUTLINE") end
+    end
+    slot.netText:SetPoint("TOPLEFT", bezel, "BOTTOMLEFT", 14, -1)
+    slot.netText:SetJustifyH("LEFT")
+    slot.netText:Hide()
+
     local btn = CreateFrame("Button", nil, slot)
     btn:SetAllPoints()
     btn:SetFrameLevel(ringFrame:GetFrameLevel() + 2)
-    btn:SetScript("OnClick", function()
+    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    btn:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then
+            if slot.unit and UnitExists(slot.unit) and AZS and AZS.OnGroupFrameMouseUp then
+                self.unit = slot.unit
+                AZS.OnGroupFrameMouseUp(self, button)
+            end
+            return
+        end
         if slot.unit and UnitExists(slot.unit) and AZS_InspectUnit then
             AZS_InspectUnit(slot.unit)
         end
@@ -971,7 +1214,7 @@ function AW.CreatePartyFrames()
         if f then gsCloseTxt:SetFont(f, 10, "OUTLINE") end
     end
     gsCloseTxt:SetPoint("CENTER", 0, 0)
-    gsCloseTxt:SetText("x")
+    gsCloseTxt:SetText("×")
     gsClose:SetScript("OnClick", function()
         if PlaySound then PlaySound("igMainMenuOptionCheckBoxOff") end
         if AZS_OpenRun then AZS_OpenRun(false) end
@@ -1099,13 +1342,21 @@ function AW.CreatePartyFrames()
         local hpm = math.max(1, UnitHealthMax(unit) or 1)
         local downed = (reviveShare ~= nil) or (connected and (hp <= 0 or isDead))
 
+        local guid = UnitGUID(unit)
+        local vis = UnitIsVisible(unit) and true or false
+        local unitChanged = (slot.guid ~= guid) or (slot.unit ~= unit) or not slot:IsShown()
         slot.unit = unit
+        slot.guid = guid
         slot.memberName = name
         slot.isLeader = isLeader == true
         slot.downed = downed
         slot.reviveShare = reviveShare or 0
 
-        SetPortraitTexture(slot.portrait, unit)
+        if unitChanged or slot.portraitVis ~= vis or not slot.portraitReady then
+            SetPortraitTexture(slot.portrait, unit)
+            slot.portraitVis = vis
+            slot.portraitReady = vis
+        end
         if slot.isLeader then slot.leader:Show() else slot.leader:Hide() end
         if downed then
             slot.downWash:Show()
@@ -1170,18 +1421,48 @@ function AW.CreatePartyFrames()
             end
         end
 
+        if unitChanged then
+            slot.health.shownValue = slot.health.targetValue
+            slot.health:SetValue(slot.health.targetValue or 0)
+        end
         slot.name:SetText(name)
+
+        local lName = string.lower(name)
+        PaintVoiceBadge(slot.voiceBadge, (voiceState.on and voiceState.count > 0) and voiceState.peers[lName] or nil)
+
+        local linkShown = (not AZS_Setting or AZS_Setting("linkInfo") ~= false)
+        local isGuest = AZS_COOP_STATE and AZS_COOP_STATE.side == "guest"
+        local p = (linkShown and not isGuest) and netPeers[lName] or nil
+        if p then
+            local lbl = p.direct and ((AZS_L and AZS_L["Direct"]) or L("Direct", "直连")) or ((AZS_L and AZS_L["Relay"]) or L("Relay", "中继"))
+            local ntxt = p.ms and string.format("%s %d ms", lbl, p.ms) or lbl
+            if slot.lastNetText ~= ntxt then
+                slot.lastNetText = ntxt
+                slot.netText:SetText(ntxt)
+            end
+            if p.direct then
+                slot.netText:SetTextColor(.38, .96, .52)
+            else
+                slot.netText:SetTextColor(.76, .82, .88)
+            end
+            slot.netText:Show()
+        elseif slot.netText:IsShown() then
+            slot.lastNetText = nil
+            slot.netText:Hide()
+        end
         slot:Show()
     end
     local function PaintPreview(slot, p)
         local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[p.class]
-        slot.unit, slot.isLeader = nil, p.leader == true
+        slot.unit, slot.guid, slot.portraitReady, slot.isLeader = nil, nil, false, p.leader == true
         slot.downed = p.downed == true
         slot.reviveShare = p.share or 0
         slot.debuffName = p.debuffName
         slot.absorbAmt = 0
+        PaintVoiceBadge(slot.voiceBadge, nil)
+        if slot.netText:IsShown() then slot.lastNetText = nil; slot.netText:Hide() end
 
-        SetPortraitToTexture(slot.portrait, p.icon)
+        SetPortraitToTexture(slot.portrait:GetName(), p.icon)
         if slot.isLeader then slot.leader:Show() else slot.leader:Hide() end
         if slot.downed then
             slot.downWash:Show()
@@ -1341,7 +1622,7 @@ function AW.CreatePartyFrames()
         wipe(downedFriendByName)
         local rev = (AZS_GetRevive and AZS_GetRevive()) or AZS_REVIVE
         local hasDowned = false
-        for _, f in ipairs((rev and rev.friends) or {}) do
+        for _, f in ipairs((rev and rev.friends) or EMPTY) do
             if f.name then
                 local fname = tostring(f.name)
                 downedByName[fname] = tonumber(f.share) or 0
@@ -1383,7 +1664,8 @@ function AW.CreatePartyFrames()
 
         local uiW = UIParent and UIParent:GetWidth() or 0
         local cx = frame:GetCenter()
-        local flipLeft = cx and uiW > 0 and (cx > uiW * .5) or false
+        local relScale = AW.RelativeScale and AW.RelativeScale(frame) or 1
+        local flipLeft = cx and uiW > 0 and (cx * relScale > uiW * .5) or false
         local pos, view
         if rCount > 0 then
             wipe(downedAnchors)
@@ -1418,13 +1700,15 @@ function AW.CreatePartyFrames()
             if slot:IsShown() then
                 local dst = slot.health.targetValue or 1
                 local cur = slot.health.shownValue or dst
-                if math.abs(cur - dst) < .004 then
-                    cur = dst
-                else
-                    cur = cur + (dst - cur) * math.min(1, delta * 14)
+                if cur ~= dst then
+                    if math.abs(cur - dst) < .004 then
+                        cur = dst
+                    else
+                        cur = cur + (dst - cur) * math.min(1, delta * 14)
+                    end
+                    slot.health.shownValue = cur
+                    slot.health:SetValue(cur)
                 end
-                slot.health.shownValue = cur
-                slot.health:SetValue(cur)
                 if slot.downed then
                     slot.downWash:SetAlpha(.26 + .24 * (.5 + .5 * math.sin(clock * 5.0)))
                 end
@@ -1432,9 +1716,12 @@ function AW.CreatePartyFrames()
                 if guide:IsShown() and guide.targetAngle and guide.arrow:IsShown() then
                     local gcur = guide.shownAngle or guide.targetAngle
                     local diff = (guide.targetAngle - gcur + math.pi) % (2 * math.pi) - math.pi
-                    gcur = math.abs(diff) < .01 and guide.targetAngle or (gcur + diff * math.min(1, delta * 14))
-                    guide.shownAngle = gcur
-                    Rotate(guide.arrow, gcur)
+                    if math.abs(diff) >= .01 or guide.lastAngle ~= guide.targetAngle then
+                        gcur = math.abs(diff) < .01 and guide.targetAngle or (gcur + diff * math.min(1, delta * 14))
+                        guide.shownAngle = gcur
+                        guide.lastAngle = gcur
+                        Rotate(guide.arrow, gcur)
+                    end
                 end
             end
         end
@@ -1555,13 +1842,15 @@ function AW.CreateReviveBar()
         if not frame:IsShown() then return end
         local dst = bar.targetValue or 0
         local cur = bar.shownValue or dst
-        if math.abs(cur - dst) < .004 then
-            cur = dst
-        else
-            cur = cur + (dst - cur) * math.min(1, delta * 14)
+        if cur ~= dst then
+            if math.abs(cur - dst) < .004 then
+                cur = dst
+            else
+                cur = cur + (dst - cur) * math.min(1, delta * 14)
+            end
+            bar.shownValue = cur
+            bar:SetValue(cur)
         end
-        bar.shownValue = cur
-        bar:SetValue(cur)
     end
 
     return { frame = frame, update = Update, animate = Animate }

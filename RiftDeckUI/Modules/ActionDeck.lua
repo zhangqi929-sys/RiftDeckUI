@@ -3,6 +3,8 @@ local MEDIA, L = AW.MEDIA, AW.L
 local Tint, Texture, NineSlice, Text = AW.Tint, AW.Texture, AW.NineSlice, AW.Text
 local Group, Docked, Position, Compact = AW.Group, AW.Docked, AW.Position, AW.Compact
 
+local EMPTY = {}
+
 local function BuildSocket(parent, x, y, size, template, iconName)
     local slot = CreateFrame("Button", nil, parent, template)
     slot:SetSize(size, size)
@@ -34,10 +36,10 @@ local function BuildSocket(parent, x, y, size, template, iconName)
     end
     local lettering = CreateFrame("Frame", nil, slot)
     lettering:SetAllPoints()
-    lettering:SetFrameLevel(slot:GetFrameLevel() + 2)
-    slot.count = Text(lettering, "GameFontHighlightLarge", "cream", true)
-    slot.count:SetPoint("CENTER")
+    lettering:SetFrameLevel(slot:GetFrameLevel() + 4)
     if template then
+        slot.count = Text(lettering, "GameFontHighlightLarge", "cream", true)
+        slot.count:SetPoint("CENTER")
         local face = slot.count:GetFont()
         slot.count:SetFont(face, 15, "OUTLINE")
         slot.count:SetTextColor(1, .38, .42)
@@ -62,7 +64,7 @@ local function BuildSocket(parent, x, y, size, template, iconName)
 end
 
 local function CurrencyValue(value)
-    if value >= 1000 and value < 10000 then
+    if value >= 1000 and value < 100000 then
         return string.format("%d,%03d", math.floor(value / 1000), math.floor(value % 1000))
     end
     return Compact(value)
@@ -165,8 +167,9 @@ function AW.CreateActionDeck()
         slot:SetScript("OnEnter", function(self)
             local spell = self.spell
             if not spell then return end
+            local formId = spell.key and AZS_SPELLFORMS and AZS_SPELLFORMS[spell.key]
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetHyperlink("spell:" .. tostring(spell.spell))
+            GameTooltip:SetHyperlink("spell:" .. tostring(formId or spell.spell))
             GameTooltip:Show()
         end)
         spells[index] = slot
@@ -237,6 +240,12 @@ function AW.CreateActionDeck()
     dashDock.icon = dashDock:CreateTexture("RiftDeckUIDashPortrait", "ARTWORK")
     dashDock.icon:SetSize(58, 58)
     dashDock.icon:SetPoint("CENTER")
+    dashDock.stateAura = dashDock:CreateTexture(nil, "ARTWORK", nil, 2)
+    dashDock.stateAura:SetTexture("Interface\\AddOns\\AzerothSurvivors\\Media\\icon-rim")
+    dashDock.stateAura:SetBlendMode("ADD")
+    dashDock.stateAura:SetSize(72, 72)
+    dashDock.stateAura:SetPoint("CENTER", dashDock.icon, "CENTER")
+    dashDock.stateAura:Hide()
     Texture(dashDock, "dash", "BACKGROUND", 1, 1):SetAllPoints()
     Docked("dash", L("Dash charges", "冲刺与充能"), dashDock, skills, 85, 115, 248, -7, "CENTER", "CENTER", 0)
     do
@@ -275,7 +284,9 @@ function AW.CreateActionDeck()
             local spark = Texture(dashDock.arcLayer, "dash-spark",      "OVERLAY",   22, 22, true)
             spark:SetBlendMode("ADD")
             spark:Hide()
-            dashDock.charges[i] = { track = track, glow = glow, fill = fill, ridge = ridge, spark = spark }
+            local half = dashDock:CreateTexture(nil, "OVERLAY")
+            half:Hide()
+            dashDock.charges[i] = { track = track, glow = glow, fill = fill, ridge = ridge, spark = spark, half = half }
         end
     end
 
@@ -297,6 +308,7 @@ function AW.CreateActionDeck()
         end
     end
 
+    local RenderDashArcs
     local function ThemeGeometry()
         local theme = AW.currentTheme
         local layout = theme.layout
@@ -356,6 +368,8 @@ function AW.CreateActionDeck()
         local mount = layout.dash
         PlaceDeckPart(dashDock, mount)
         dashDock.icon:SetSize(mount.icon, mount.icon)
+        local auraSz = math.floor((mount.icon or 60) * 1.24 + .5)
+        dashDock.stateAura:SetSize(auraSz, auraSz)
         local compactBadge = (mount.w or 85) < 70
         dashDock.badgeBaseW = compactBadge and 42 or 52
         dashDock.badge:SetSize(dashDock.badgeBaseW, compactBadge and 19 or 22)
@@ -363,13 +377,24 @@ function AW.CreateActionDeck()
         dashDock.badge:SetPoint("CENTER", dashDock, "CENTER", 0, compactBadge and mount.labelY or (mount.labelY - 10))
         local keyFont = dashDock.key:GetFont()
         dashDock.key:SetFont(keyFont, compactBadge and 13 or 15, "OUTLINE")
-        if dashDock.arcLayer then
-            if mount.arcY then
-                dashDock.arcLayer:SetFrameLevel(chassis:GetFrameLevel() + 1)
-            else
-                dashDock.arcLayer:SetFrameLevel(dashDock:GetFrameLevel() + 1)
+        if not dashDock.arcLayer then return end
+        dashDock.arcLayer:SetShown(mount.arcY ~= nil)
+        for i, segment in ipairs(dashDock.charges) do
+            segment.half:Hide()
+            if not mount.arcY then
+                segment.half:SetTexture(MEDIA .. theme.path .. "dash-half.blp")
+                segment.half:SetWidth(mount.w / 2)
+                segment.half:ClearAllPoints()
+                local x = (i % 2 == 1 and -1 or 1) * mount.w / 4
+                segment.half:SetPoint("TOP", dashDock, "TOP", x, i > 2 and -.52 * mount.h or 0)
             end
         end
+        if not mount.arcY then
+            dashDock.arcTheme = nil
+            RenderDashArcs(dashDock.shownProgress)
+            return
+        end
+        dashDock.arcLayer:SetFrameLevel(chassis:GetFrameLevel() + 1)
         local size = mount.ring * (70 / 56)
         local sparkSz = math.max(20, math.floor(mount.ring * .28 + .5))
         for _, segment in ipairs(dashDock.charges) do
@@ -380,30 +405,46 @@ function AW.CreateActionDeck()
             end
             segment.spark:SetSize(sparkSz, sparkSz)
         end
+        dashDock.arcTheme = nil
+        RenderDashArcs(dashDock.shownProgress)
     end
 
     local function SetWalletValue(item, value)
-        if item.value == value then return end
-        item.value = value
-        local face = item.label:GetFont()
-        local maxFit = math.max(10, math.floor((wallet:GetHeight() or 26) - 7))
-        local size = math.min(AW.currentTheme.layout.wallet.text, maxFit)
-        item.label:SetFont(face, size, "OUTLINE")
-        item.label:SetText(value)
-        local width = item.label:GetStringWidth()
-        local available = math.max(1, item:GetWidth() - wallet.iconSize - wallet.iconGap - 6)
-        if width > available then
-            size = math.max(8, math.floor(size * available / width))
-            item.label:SetFont(face, size, "OUTLINE")
-            width = item.label:GetStringWidth()
+        if item.value ~= value then
+            item.value = value
+            item.label:SetText(value)
+            wallet.fitDirty = true
         end
-        width = width + wallet.iconSize + wallet.iconGap
-        item.icon:ClearAllPoints()
-        item.icon:SetPoint("LEFT", item, "CENTER", -width / 2, 0)
+    end
+
+    local function FitWalletText()
+        if not wallet.fitDirty then return end
+        wallet.fitDirty = false
+        local size = AW.currentTheme.layout.wallet.text
+        local fit = size
+        for _, item in ipairs(wallet.items) do
+            if item:IsShown() then
+                local face = item.label:GetFont()
+                item.label:SetFont(face, size, "OUTLINE")
+                local width = item.label:GetStringWidth()
+                local available = item:GetWidth() - wallet.iconSize - wallet.iconGap - 5
+                if width > available and width > 0 then
+                    fit = math.min(fit, math.max(8, math.floor(size * available / width)))
+                end
+            end
+        end
+        for _, item in ipairs(wallet.items) do
+            if item:IsShown() then
+                if fit < size then item.label:SetFont(item.label:GetFont(), fit, "OUTLINE") end
+                local groupWidth = wallet.iconSize + wallet.iconGap + item.label:GetStringWidth()
+                item.icon:ClearAllPoints()
+                item.icon:SetPoint("LEFT", item, "CENTER", -groupWidth / 2, 0)
+            end
+        end
     end
 
     local function UpdateWallet(run)
-        local event, rift = AZS_EVENT or {}, AZS_RIFT or {}
+        local event, rift = AZS_EVENT or EMPTY, AZS_RIFT or EMPTY
         local currency, icon = AZS_EventCurrency(event.key)
         local needed = tonumber(rift.need) or 0
         local showFestival = currency ~= nil
@@ -415,6 +456,7 @@ function AW.CreateActionDeck()
             local count = 3 + (showFestival and 1 or 0) + (showCrystals and 1 or 0)
             local full = wallet:GetWidth() - 2 * AW.currentTheme.layout.wallet.inset
             local cell = full / count
+            wallet.fitDirty = true
             local x = -full / 2
             for _, item in ipairs(wallet.items) do
                 if item:IsShown() then
@@ -450,14 +492,51 @@ function AW.CreateActionDeck()
         if showCrystals then
             SetWalletValue(wallet.crystal, string.format("%d/%d", tonumber(rift.got) or 0, needed))
         end
+        FitWalletText()
     end
 
-    local function RenderDashArcs(progress)
+    -- A mirrored half-ring per charge. Convert angular progress to a vertical crop.
+    local function RenderDashHalves(mount, limit, slots, progress)
+        local recovering = false
+        for i, segment in ipairs(dashDock.charges) do
+            local half = segment.half
+            local ready = slots[i]
+            local share = ready and 1 or (not recovering and progress or 0)
+            recovering = recovering or not ready
+            if i > limit or share <= 0 then
+                half:Hide()
+            else
+                local left = i % 2 == 1
+                local split = i + 2 <= limit or i > 2
+                local first = i > 2 and .52 or 0
+                local last = split and i <= 2 and .48 or 1
+                local bottom = first + (last - first) * (.5 - .5 * math.cos(math.pi * share))
+                half:SetHeight(math.max(.01, (bottom - first) * mount.h))
+                half:SetTexCoord(left and 1 or 0, left and 0 or 1, first, bottom)
+                half:Show()
+            end
+        end
+    end
+
+    RenderDashArcs = function(progress)
         local limit = dashDock.chargeLimit
         local slots = dashDock.chargeSlots
         if not limit or not slots then return end
         local theme = AW.currentTheme
         local mount = theme.layout.dash
+        local pQuant = math.floor((progress or 0) * 500 + .5)
+        local mask = 0
+        for i = 1, limit do if slots[i] then mask = mask + (2 ^ (i - 1)) end end
+        if dashDock.arcQ == pQuant and dashDock.arcMask == mask and dashDock.arcLim == limit
+            and dashDock.arcTheme == theme.id and dashDock.arcMode == (mount.arcY or 0) then
+            return
+        end
+        dashDock.arcQ, dashDock.arcMask, dashDock.arcLim = pQuant, mask, limit
+        dashDock.arcTheme, dashDock.arcMode = theme.id, (mount.arcY or 0)
+        if not mount.arcY then
+            RenderDashHalves(mount, limit, slots, progress)
+            return
+        end
         local tint = theme.charge
         local sr, sg, sb = tint[1] ^ 1.4, tint[2] ^ 1.4, tint[3] ^ 1.4
         local hr, hg, hb = tint[1] ^ 1.55, tint[2] ^ 1.55, tint[3] ^ 1.55
@@ -514,6 +593,7 @@ function AW.CreateActionDeck()
     local function DressDash(shown)
         if shown then
             dashDock.origWidth, dashDock.origHeight = dash:GetWidth(), dash:GetHeight()
+            dashDock.origAlpha = dash:GetAlpha()
             if dash.cooldown then dashDock.native[dash.cooldown] = dash.cooldown:GetAlpha() end
             if dash.padGlyphs then dashDock.native[dash.padGlyphs] = dash.padGlyphs:GetAlpha() end
             for _, region in ipairs({ dash:GetRegions() }) do
@@ -521,11 +601,15 @@ function AW.CreateActionDeck()
             end
             for _, pip in ipairs(dash.pips) do dashDock.native[pip.holder] = pip.holder:GetAlpha() end
             for region in pairs(dashDock.native) do region:SetAlpha(0) end
+            dash:SetAlpha(0)
         else
             for region, alpha in pairs(dashDock.native) do region:SetAlpha(alpha) end
             wipe(dashDock.native)
+            dash:SetAlpha(dashDock.origAlpha or 1)
             dash:SetSize(dashDock.origWidth, dashDock.origHeight)
             dashDock:Hide()
+            dashDock.stateMode = nil
+            dashDock.stateAura:Hide()
             dashDock.chargeSlots, dashDock.chargeCount, dashDock.chargeLimit = nil, nil, nil
             dashDock.hold = nil
         end
@@ -552,19 +636,32 @@ function AW.CreateActionDeck()
     end
 
     local linkedActions
+    local function RefreshHotkeys()
+        local native = _G.AzerothSurvivorsActionBar1
+        for i, slot in ipairs(spells) do
+            local button = native and native.buttons and native.buttons[i] or _G["ActionButton" .. i]
+            local keyText = button and button.HotKey and button.HotKey:GetText()
+            if not keyText or keyText == "" or keyText == RANGE_INDICATOR then keyText = tostring(i) end
+            if slot.lastHotkey ~= keyText then
+                slot.lastHotkey = keyText
+                slot.hotkey:SetText(keyText)
+            end
+        end
+    end
     local function LinkActions()
+        RefreshHotkeys()
         if linkedActions or InCombatLockdown() then return end
         local native = _G.AzerothSurvivorsActionBar1
         for i, slot in ipairs(spells) do
             local button = native and native.buttons and native.buttons[i] or _G["ActionButton" .. i]
             slot:SetAttribute("type", button and "click" or nil)
             slot:SetAttribute("clickbutton", button)
-            local keyText = button and button.HotKey and button.HotKey:GetText()
-            if not keyText or keyText == "" or keyText == RANGE_INDICATOR then keyText = tostring(i) end
-            slot.hotkey:SetText(keyText)
         end
         linkedActions = true
     end
+    local bindWatcher = CreateFrame("Frame")
+    bindWatcher:RegisterEvent("UPDATE_BINDINGS")
+    bindWatcher:SetScript("OnEvent", RefreshHotkeys)
 
     local function OnSwitch(activeNow)
         if activeNow then
@@ -590,8 +687,26 @@ function AW.CreateActionDeck()
     end
 
     local spellState = {}
+    local PREVIEW_GEAR_ICONS = {
+        "INV_Jewelry_Ring_15", "INV_Jewelry_Talisman_07", "INV_Jewelry_TrinketPVP_02",
+        "INV_Jewelry_Necklace_36", "INV_Jewelry_Ring_40",
+    }
+    local PREVIEW_SPELLS = {
+        { spell = 133,   rank = 5 },
+        { spell = 30455, rank = 4, cd = 2.6, cdmax = 6 },
+        { spell = 1449,  rank = 3 },
+        { spell = 11366, rank = 5, cd = 5.4, cdmax = 12 },
+        { spell = 120,   rank = 2 },
+        { spell = 45438, rank = 1 },
+    }
+    local function FormatCooldown(rem)
+        if rem >= 10 then return tostring(math.ceil(rem)) end
+        local tenths = math.max(1, math.ceil(rem * 10 - 1e-6))
+        return string.format("%.1f", tenths / 10)
+    end
     local function UpdateSpells(now, phase)
-        local known, equipped = AZS_SPELLS or {}, AZS_GEAR or {}
+        local known, equipped = AZS_SPELLS or EMPTY, AZS_GEAR or EMPTY
+        local previewSpells = (AW.previewAll == true) and (#known == 0)
         local changed = AZS_SPELLS_AT ~= spellState.snapshot
         if changed or not spellState.clock then
             spellState.snapshot, spellState.clock = AZS_SPELLS_AT, AZS_SPELLS_AT or now
@@ -604,12 +719,13 @@ function AW.CreateActionDeck()
         end
         local age = math.max(0, (spellState.hold or now) - spellState.clock)
         for i, slot in ipairs(spells) do
-            local spell = known[i]
-            slot.spell = spell
+            local spell = previewSpells and PREVIEW_SPELLS[i] or known[i]
+            slot.spell = previewSpells and nil or spell
             local id = spell and tonumber(spell.spell)
-            local _, _, icon = GetSpellInfo(id or 0)
+            local formId = spell and spell.key and AZS_SPELLFORMS and AZS_SPELLFORMS[spell.key]
+            local _, _, icon = GetSpellInfo(formId or id or 0)
             slot.icon:SetTexture(icon)
-            local remaining = spell and (tonumber(spell.cd) or 0) - age or 0
+            local remaining = spell and (previewSpells and (tonumber(spell.cd) or 0) or ((tonumber(spell.cd) or 0) - age)) or 0
             local duration = spell and tonumber(spell.cdmax) or 0
             local cooling = remaining > 0 and duration > 0
             if cooling then
@@ -629,25 +745,41 @@ function AW.CreateActionDeck()
                 slot.cooldown:Hide()
                 slot.cdStart = nil
             end
-            slot.rank:SetText(spell and spell.rank or "")
+            local rankTxt = spell and spell.rank or ""
+            if slot.lastRank ~= rankTxt then
+                slot.lastRank = rankTxt
+                slot.rank:SetText(rankTxt)
+            end
             slot.rankBackground:SetShown(spell ~= nil and spell.rank ~= nil)
-            local tenths = math.max(1, math.ceil(remaining * 10 - 1e-6))
-            slot.count:SetText(remaining > 0 and string.format("%.1f", tenths / 10) or "")
+            local countTxt = remaining > 0 and FormatCooldown(remaining) or ""
+            if slot.lastCountTxt ~= countTxt then
+                slot.lastCountTxt = countTxt
+                slot.count:SetText(countTxt)
+            end
         end
+
+        local previewGear = (AW.previewAll == true) and (#equipped == 0)
         for i, slot in ipairs(gear) do
             local item = equipped[i]
             slot.item = item
-            if item then
-                local path = "Interface\\Icons\\" .. ((item.icon and item.icon ~= "") and item.icon or "INV_Misc_QuestionMark")
+            if item or previewGear then
+                local rawIcon = item and item.icon or PREVIEW_GEAR_ICONS[i]
+                local path = "Interface\\Icons\\" .. ((rawIcon and rawIcon ~= "") and rawIcon or "INV_Misc_QuestionMark")
                 if slot.iconPath ~= path then
                     SetPortraitToTexture(slot.icon:GetName(), path)
                     slot.iconPath = path
                 end
-                slot.rank:SetText(item.slot == "amulet" and item.amount or "")
+                local gRank = item and item.slot == "amulet" and item.amount or ""
+                if slot.lastRank ~= gRank then
+                    slot.lastRank = gRank
+                    slot.rank:SetText(gRank)
+                end
             else
-                slot.icon:SetTexture(nil)
-                slot.iconPath = nil
-                slot.rank:SetText("")
+                if slot.iconPath ~= nil then
+                    slot.icon:SetTexture(nil)
+                    slot.iconPath = nil
+                end
+                if slot.lastRank ~= "" then slot.lastRank = ""; slot.rank:SetText("") end
             end
         end
     end
@@ -655,9 +787,11 @@ function AW.CreateActionDeck()
     local function UpdateDash(now, phase)
         local data = AZS_DASH
         local shown = dashDock.homePoint and data and dash:IsShown()
-        dashDock:SetShown(shown or AW.editing == true)
-        if not (shown or AW.editing) then return end
-        data = data or {}
+        local showDash = shown or AW.previewAll == true
+        dashDock:SetShown(showDash)
+        if not showDash then return end
+        local previewDash = AW.previewAll == true and not shown
+        data = (not previewDash and data) or { m = 2, n = 1, rc = 6, cd = 2.1, at = now }
         PlaceDash()
         local path = dash and dash.icon:GetTexture()
         if data.k == "steed" or not data.k then
@@ -671,21 +805,20 @@ function AW.CreateActionDeck()
         end
         local limit = math.max(1, math.min(data.m or 2, #dashDock.charges))
         local ready = math.max(0, math.min(limit, data.n or 0))
-        if dashDock.padGlyph then dashDock.padGlyph:SetShown(AW.GamepadActive() == true) end
-        dashDock.key:SetText(string.format("%d/%d", ready, limit))
-        local badgeW = math.max(dashDock.badgeBaseW or 52, math.ceil(dashDock.key:GetStringWidth() or 26) + 20)
-        dashDock.badge:SetWidth(badgeW)
-        if ready >= limit then
-            local c = AW.currentTheme.charge
-            dashDock.key:SetTextColor(.58 + .42 * c[1], .58 + .42 * c[2], .58 + .42 * c[3])
-            dashDock.badge.glint:SetAlpha(.62)
-        elseif ready > 0 then
-            local g = AW.currentTheme.gold
-            dashDock.key:SetTextColor(g[1], g[2], g[3])
-            dashDock.badge.glint:SetAlpha(.26)
-        else
-            dashDock.key:SetTextColor(.96, .48, .44)
-            dashDock.badge.glint:SetAlpha(0)
+        local usingPad = AW.GamepadActive() == true
+        if dashDock.padGlyph then dashDock.padGlyph:SetShown(usingPad) end
+        local keyText = string.format("%d/%d", ready, limit)
+        if dashDock.lastKeyText ~= keyText then
+            dashDock.lastKeyText = keyText
+            dashDock.key:SetText(keyText)
+        end
+        local glyphW = usingPad and dashDock.padGlyph and (dashDock.padGlyph:GetWidth() + 4) or 0
+        if dashDock.lastGlyphW ~= glyphW or dashDock.lastBadgeKey ~= keyText or dashDock.lastBadgeBaseW ~= dashDock.badgeBaseW then
+            dashDock.lastGlyphW, dashDock.lastBadgeKey, dashDock.lastBadgeBaseW = glyphW, keyText, dashDock.badgeBaseW
+            dashDock.key:ClearAllPoints()
+            dashDock.key:SetPoint("CENTER", dashDock.badge, "CENTER", glyphW * .5, 0)
+            local badgeW = math.max(dashDock.badgeBaseW or 52, math.ceil(dashDock.key:GetStringWidth() or 26) + glyphW + 20)
+            dashDock.badge:SetWidth(badgeW)
         end
         local cardKind = AZS_CARDS and AZS_CARDS.kind
         if phase == "paused" or phase == "choosing" or cardKind == "spell" or cardKind == "jewel" then
@@ -693,11 +826,50 @@ function AW.CreateActionDeck()
         else
             dashDock.hold = nil
         end
+        local elapsedDash = math.max(0, (dashDock.hold or now) - (data.at or now))
+        local rideLeft = (not previewDash) and (data.k == "steed" or not data.k) and ((tonumber(data.rd) or 0) - elapsedDash) or 0
+        local riding = rideLeft > 0
+        local legendary = (not previewDash) and tonumber(data.lg) == 1
+        local stateMode = riding and "riding" or (legendary and "legend" or nil)
+        dashDock.stateMode = stateMode
+        if stateMode == "riding" then
+            dashDock.stateAura:SetVertexColor(1, .84, .28)
+            dashDock.stateAura:Show()
+            dashDock.badge.glint:SetVertexColor(1, .84, .28)
+            dashDock.badge.glint:SetAlpha(.85)
+            dashDock.key:SetTextColor(1, .94, .62)
+        elseif stateMode == "legend" then
+            dashDock.stateAura:SetVertexColor(1, .52, .12)
+            dashDock.stateAura:SetAlpha(.72)
+            dashDock.stateAura:Show()
+            dashDock.badge.glint:SetVertexColor(1, .52, .12)
+            dashDock.badge.glint:SetAlpha(.72)
+            if ready > 0 then
+                dashDock.key:SetTextColor(1, .76, .34)
+            else
+                dashDock.key:SetTextColor(.96, .48, .44)
+            end
+        else
+            dashDock.stateAura:Hide()
+            local c = AW.currentTheme.charge
+            dashDock.badge.glint:SetVertexColor(c[1], c[2], c[3])
+            if ready >= limit then
+                dashDock.key:SetTextColor(.58 + .42 * c[1], .58 + .42 * c[2], .58 + .42 * c[3])
+                dashDock.badge.glint:SetAlpha(.62)
+            elseif ready > 0 then
+                local g = AW.currentTheme.gold
+                dashDock.key:SetTextColor(g[1], g[2], g[3])
+                dashDock.badge.glint:SetAlpha(.26)
+            else
+                dashDock.key:SetTextColor(.96, .48, .44)
+                dashDock.badge.glint:SetAlpha(0)
+            end
+        end
         local duration = data.rc or 6
-        local remaining = (data.cd or 0) - math.max(0, (dashDock.hold or now) - (data.at or now))
+        local remaining = (data.cd or 0) - elapsedDash
         local progress = duration > 0 and data.cd and data.cd > 0
             and math.max(0, math.min(1, 1 - remaining / duration)) or 0
-        local brightness = ready > 0 and 1 or .55
+        local brightness = (ready > 0 or riding) and 1 or .55
         dashDock.icon:SetVertexColor(brightness, brightness, brightness)
         local slots = dashDock.chargeSlots or {}
         if dashDock.chargeLimit ~= limit then
@@ -747,11 +919,14 @@ function AW.CreateActionDeck()
     local function UpdateRun(run)
         local experience = tonumber(run.xp) or UnitXP("player") or 0
         local needed = tonumber(run.xpn) or UnitXPMax("player") or 0
+        if AW.previewAll == true and needed <= 0 then
+            experience, needed = 6200, 10000
+        end
         local share = math.max(0, math.min(1, experience / math.max(1, needed)))
         if share < orb.targetShare - .3 then orb.shownShare = share end
         orb.targetShare = share
         local runLvl = tonumber(run.lvl)
-        local lvl = runLvl or UnitLevel("player") or 1
+        local lvl = runLvl or (AW.previewAll == true and 18) or UnitLevel("player") or 1
         local runId = AZS_ZONE and AZS_ZONE.run
         if runId and runLvl then
             if orb.lastRunId ~= runId then
@@ -778,7 +953,7 @@ function AW.CreateActionDeck()
         else
             key = " · " .. (GetBindingKey("AZS_OPENLEVELS") or "T")
         end
-        local preview = AW.editing == true and pending == 0
+        local preview = (AW.previewAll == true or AW.editing == true) and pending == 0
         local shownCount = preview and 2 or pending
         local showNotice = pending > 0 or preview
         local upgradeLabel = shownCount == 1 and L("%d upgrade", "%d 次升级") or L("%d upgrades", "%d 次升级")
@@ -824,9 +999,14 @@ function AW.CreateActionDeck()
             if orb.levelFlashTime <= 0 then orb.levelFlash:Hide() end
         end
 
-        if dashDock:IsShown() and math.abs(dashDock.targetProgress - dashDock.shownProgress) > .002 then
-            dashDock.shownProgress = dashDock.shownProgress + (dashDock.targetProgress - dashDock.shownProgress) * math.min(1, delta * 14)
-            RenderDashArcs(dashDock.shownProgress)
+        if dashDock:IsShown() then
+            if math.abs(dashDock.targetProgress - dashDock.shownProgress) > .002 then
+                dashDock.shownProgress = dashDock.shownProgress + (dashDock.targetProgress - dashDock.shownProgress) * math.min(1, delta * 14)
+                RenderDashArcs(dashDock.shownProgress)
+            end
+            if dashDock.stateMode == "riding" then
+                dashDock.stateAura:SetAlpha(.52 + .38 * (.5 + .5 * math.sin(clock * 6)))
+            end
         end
 
         for i = 1, 6 do
