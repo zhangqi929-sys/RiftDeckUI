@@ -134,31 +134,54 @@ local function SetFrameDrawHidden(frame, hidden, saved)
     end
 end
 
+local SetFrameTreeHidden
+local function SetChildrenHidden(hidden, saved, ...)
+    for i = 1, select("#", ...) do
+        local child = select(i, ...)
+        if child then SetFrameTreeHidden(child, hidden, saved) end
+    end
+end
+SetFrameTreeHidden = function(frame, hidden, saved)
+    if not frame then return end
+    SetFrameDrawHidden(frame, hidden, saved)
+    if frame.GetChildren then
+        SetChildrenHidden(hidden, saved, frame:GetChildren())
+    end
+end
+
+local function CountPlateDescendants(...)
+    local count = 0
+    for i = 1, select("#", ...) do
+        local child = select(i, ...)
+        if child then
+            count = count + 1
+            if child.GetChildren then
+                count = count + CountPlateDescendants(child:GetChildren())
+            end
+        end
+    end
+    return count
+end
+
 local function SetClassicPlateHidden(entry, hide)
-    if entry.hidden == hide then return end
-    entry.hidden = hide
     local plate = entry.plate
     if hide then
+        local treeCount = plate.GetChildren and CountPlateDescendants(plate:GetChildren()) or 0
+        if entry.hidden == true and entry.hiddenTreeCount == treeCount then return end
+        entry.hidden = true
+        entry.hiddenTreeCount = treeCount
         if not entry.savedAlphas then entry.savedAlphas = {} end
         if plate.GetHitRectInsets and plate.SetHitRectInsets and not entry.insets then
             local l, r, t, b = plate:GetHitRectInsets()
             entry.insets = { l or 0, r or 0, t or 0, b or 0 }
             plate:SetHitRectInsets(1000000, 1000000, 1000000, 1000000)
         end
-        SetFrameDrawHidden(plate, true, entry.savedAlphas)
-        local children = entry.children
-        if not children then children = { plate:GetChildren() }; entry.children = children end
-        for i = 1, #children do
-            SetFrameDrawHidden(children[i], true, entry.savedAlphas)
-        end
+        SetFrameTreeHidden(plate, true, entry.savedAlphas)
     else
-        SetFrameDrawHidden(plate, false, entry.savedAlphas)
-        local children = entry.children
-        if children then
-            for i = 1, #children do
-                SetFrameDrawHidden(children[i], false, entry.savedAlphas)
-            end
-        end
+        if not entry.hidden then return end
+        entry.hidden = false
+        entry.hiddenTreeCount = nil
+        SetFrameTreeHidden(plate, false, entry.savedAlphas)
         if entry.insets and plate.SetHitRectInsets then
             plate:SetHitRectInsets(entry.insets[1], entry.insets[2], entry.insets[3], entry.insets[4])
             entry.insets = nil
@@ -221,6 +244,10 @@ local function EvaluateClassicPlate(entry, filters, tgtName, tgtMax, filterSig)
     end
     if entry.hidden and entry.evalVer == rosterVersion and entry.evalFilter == filterSig
         and entry.evalTgtName == tgtName and entry.evalTgtMax == tgtMax then
+        local treeCount = entry.plate.GetChildren and CountPlateDescendants(entry.plate:GetChildren()) or 0
+        if treeCount ~= entry.hiddenTreeCount then
+            SetClassicPlateHidden(entry, true)
+        end
         return
     end
     local kind = ClassifyClassicPlate(entry, tgtName, tgtMax)

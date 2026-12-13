@@ -43,6 +43,9 @@ local COMPACT_UNITS = {
     { 1e21, "Sx" }, { 1e18, "Qi" }, { 1e15, "Qa" },
     { 1e12, "T" }, { 1e9, "B" }, { 1e6, "M" }, { 1e3, "K" },
 }
+local COMPACT_UNITS_ZH = {
+    { 1e12, "万亿" }, { 1e8, "亿" }, { 1e4, "万" },
+}
 
 local function CompactNumber(v, short)
     local n = math.floor(math.abs(tonumber(v) or 0) + .5)
@@ -57,20 +60,37 @@ local function CompactNumber(v, short)
         until k == 0
         return s
     end
+    if AW.zh then
+        if n < 10000 then return string.format("%.0f", n) end
+        if AZS and AZS.CombatAmount then
+            local out = AZS.CombatAmount(n)
+            if out and out ~= "" and out ~= "–" then return out end
+        end
+        for i = 1, #COMPACT_UNITS_ZH do
+            local u = COMPACT_UNITS_ZH[i]
+            if n >= u[1] * 0.9995 then
+                local q = math.floor((n / u[1]) * 10 + .5) / 10
+                if q == math.floor(q) then
+                    return string.format("%.0f%s", q, u[2])
+                end
+                return string.format("%.1f%s", q, u[2])
+            end
+        end
+        return string.format("%.0f", n)
+    end
     if n < 1000 then return string.format("%.0f", n) end
     for i = 1, #COMPACT_UNITS do
         local u = COMPACT_UNITS[i]
-        if n >= u[1] then
-            local q = math.floor((n / u[1]) * 10) / 10
+        if n >= u[1] * 0.9995 then
+            local q = math.floor((n / u[1]) * 10 + .5) / 10
+            if q >= 1000 and i > 1 then
+                return "1" .. COMPACT_UNITS[i - 1][2]
+            end
             if q == math.floor(q) then
                 return string.format("%.0f%s", q, u[2])
             end
             return string.format("%.1f%s", q, u[2])
         end
-    end
-    if AZS and AZS.CombatAmount then
-        local out = AZS.CombatAmount(n)
-        if out and out ~= "" and out ~= "–" then return out end
     end
     return string.format("%.0f", n)
 end
@@ -357,10 +377,11 @@ function AW.CreateCombatText()
 
         local item = Acquire()
         local isHeal = ev.kind == "heal"
+        local isSummary = ev.kind == "summary"
         local isCrit = ev.critical == true
         local isPeriodic = ev.periodic == true
-        local spellKey = tostring(ev.spellId or ev.abilityName or "atk")
-        local isLarge = ev.forceLarge or ((not isHeal) and isCrit and IsLargeCrit(spellKey, ev.amount, now))
+        local spellKey = tostring(ev.spellId or ev.abilityName or ev.meterSource or "atk")
+        local isLarge = ev.forceLarge or ((not isHeal) and (not isSummary) and isCrit and IsLargeCrit(spellKey, ev.amount, now))
 
         -- Color & relative scale multiplier (at 100% userScale: normal ~25px, crit ~32px, large crit ~40px visual!)
         local r, g, b = .93, .91, .82
@@ -368,6 +389,9 @@ function AW.CreateCombatText()
         if isHeal then
             r, g, b = .38, .96, .62
             sizeMult = isCrit and 1.38 or 1.08
+        elseif isSummary then
+            r, g, b = .55, .83, 1.0
+            sizeMult = 1.12
         elseif style == "diablo" then
             if isLarge then
                 r, g, b = 1.0, .62, .18
@@ -643,7 +667,8 @@ function AW.CreateCombatText()
             for i = 1, #res.events do
                 local ev = res.events[i]
                 if ev and ev.amount and ev.amount > 0 then
-                    if ev.kind == "damage" or (style == "wing" and ev.kind == "heal") then
+                    local passHeal = ev.kind == "heal" and ev.origin and (ev.origin == "regen" or ev.origin == "leech" or ev.origin == "kill")
+                    if ev.kind == "damage" or (style == "wing" and ((ev.kind == "heal" and not passHeal) or ev.kind == "summary")) then
                         if doGroup and ev.kind == "damage" then
                             local key = tostring(ev.spellId or ev.abilityName or "atk") .. ":" .. (ev.critical and "1" or "0")
                             local group = pendingByKey[key]
@@ -678,7 +703,7 @@ function AW.CreateCombatText()
                                 group[#group + 1] = nb
                             end
                         elseif style == "wing" then
-                            SpawnLabel(ev, wfW * .5, wfH * .5, 1, nil)
+                            SpawnLabel(ev, wfW * .5, wfH * .5, (ev.kind == "summary" and ev.count) or 1, nil)
                         else
                             local ox, oy, _, trackId = ResolveHitOrigin(ev, immX, immY, immediateState, wfW, wfH)
                             if ox and oy then
@@ -818,6 +843,12 @@ function AW.CreateCombatText()
         end
     end
 
+    local function IsUiVisible()
+        if AZS_VICTORY and AZS_VICTORY.Holding and AZS_VICTORY.Holding() then return false end
+        if not UIParent then return true end
+        return UIParent:IsShown() and (UIParent:GetAlpha() or 1) > .05
+    end
+
     local function OnFrame()
         local now = GetTime()
         if now == lastFrameAt then return end
@@ -830,7 +861,7 @@ function AW.CreateCombatText()
         plateScansLeft = 6
         local s = AW.settings
         local liveRun = InLiveRun()
-        local uiShown = (not UIParent) or UIParent:IsShown()
+        local uiShown = IsUiVisible()
         local enabled = AW.active == true and uiShown and s and s.combatText == true and (liveRun or AW.previewAll)
         if not enabled then
             if uiShown and manualTestActive and #active > 0 then
@@ -882,7 +913,7 @@ function AW.CreateCombatText()
     local function Refresh()
         local s = AW.settings
         local liveRun = InLiveRun()
-        local uiShown = (not UIParent) or UIParent:IsShown()
+        local uiShown = IsUiVisible()
         local enabled = AW.active == true and uiShown and s and s.combatText == true and (liveRun or AW.previewAll)
         local preview = enabled and not liveRun
         if preview and not wasPreview then previewClock = 1.45 end

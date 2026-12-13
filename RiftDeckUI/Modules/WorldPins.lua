@@ -16,7 +16,7 @@ local BOSS_FADE_YD = 28
 local CACHE_HIDE_YD = 5
 local CACHE_FADE_YD = 10
 local OFFSET_GROUND = { z = 2.2 }
-local QUERY_ALL = { kinds = { "downedPartyMember", "boss", "finalBoss", "guardian", "guardianLair", "cache", "ping" } }
+local QUERY_ALL = { kinds = { "downedPartyMember", "boss", "finalBoss", "riftBoss", "guardian", "guardianLair", "cache", "ping" } }
 
 -- Track non-endless wing portals (AZSGATE); endless floor exits carry ",<floor>" and stay unpinned per anti-spoiler rule.
 local activeGates = {}
@@ -47,7 +47,7 @@ local function PinWorldLift(kind, wh)
     if kind == "loot" then return 1.8 end
     if kind == "portal" then return 3.2 end
     if kind == "ping" or kind == "downedPartyMember" then return 2.0 end
-    if kind == "boss" or kind == "finalBoss" or kind == "guardian" then
+    if kind == "boss" or kind == "finalBoss" or kind == "riftBoss" or kind == "guardian" then
         if wh and wh > 0 then
             return math.max(5.2, math.min(11.5, wh * .56))
         end
@@ -79,7 +79,7 @@ local function ProjectDirectUi(wx, wy, wz)
 end
 
 -- Cells in the four-column prism arrow atlas, in preview palette order (5=portal violet, 6=loot emerald).
-local ARROW_CELL = { guardian = 0, guardianLair = 0, boss = 1, finalBoss = 1, cache = 2, downedPartyMember = 3, ping = 4, portal = 5, loot = 6 }
+local ARROW_CELL = { guardian = 0, guardianLair = 0, boss = 1, finalBoss = 1, riftBoss = 5, cache = 2, downedPartyMember = 3, ping = 4, portal = 5, loot = 6 }
 
 local CACHE_ICONS = {
     boss = MEDIA .. "shared\\pin-cache-boss.blp",
@@ -99,6 +99,12 @@ local KIND_STYLE = {
         r = 1, g = .34, b = .30,
         label = L("Final Boss", "最终首领"),
         priority = 1.4,
+    },
+    riftBoss = {
+        icon = MEDIA .. "shared\\pin-boss.blp",
+        r = .74, g = .46, b = 1,
+        label = L("Rift Boss", "裂隙首领"),
+        priority = 1.5,
     },
     boss = {
         icon = MEDIA .. "shared\\pin-boss.blp",
@@ -197,6 +203,11 @@ function AW.CreateWorldPins()
         pin.icon = pin:CreateTexture(nil, "ARTWORK")
         pin.icon:SetAllPoints(pin)
         pin.icon:SetTexCoord(0, 1, 0, 1)
+        pin.enamel = AW.Texture(pin, "pin-enamel", "OVERLAY", PIN_SIZE+4, PIN_SIZE+4)
+        pin.quality = pin:CreateTexture(nil, "OVERLAY", nil, 3)
+        pin.quality:SetSize(15,15)
+        pin.quality:SetPoint("TOPRIGHT", 1, 1)
+        pin.quality:Hide()
 
         -- Concentric dual-half hi-res crystal revive ring for downedPartyMember
         local ringSize = 52 * (70 / 56)
@@ -287,9 +298,13 @@ function AW.CreateWorldPins()
     local livePtScratch = { x = 0, y = 0, z = 0 }
     local pollElapsed = POLL_INTERVAL
     local lastProjTime = 0
-    local registered = false
+    local registered, lastCallback, retryAfter = false, 0, 0
     local pvMask, pvW, pvH = nil, 0, 0
     local OnWorldProjected
+    local function ProjectionCallback()
+        lastCallback = GetTime()
+        OnWorldProjected()
+    end
     local function CompareTracked(a, b)
         if a.prio == b.prio then return a.anchorId < b.anchorId end
         return a.prio < b.prio
@@ -309,7 +324,7 @@ function AW.CreateWorldPins()
     local function Deactivate()
         HideAll()
         if registered and AZS_UnregisterWorldAnchorFrameHandler then
-            AZS_UnregisterWorldAnchorFrameHandler(OnWorldProjected)
+            AZS_UnregisterWorldAnchorFrameHandler(ProjectionCallback)
             registered = false
         end
         if #tracked > 0 then wipe(tracked) end
@@ -323,7 +338,7 @@ function AW.CreateWorldPins()
         local kinds = s.worldPinKinds
         if not kinds then return true end
         if kind == "downedPartyMember" then return kinds.downed ~= false end
-        if kind == "boss" or kind == "finalBoss" then return kinds.boss ~= false end
+        if kind == "boss" or kind == "finalBoss" or kind == "riftBoss" then return kinds.boss ~= false end
         if kind == "guardian" or kind == "guardianLair" then return kinds.guardian ~= false end
         if kind == "cache" then return kinds.cache ~= false end
         if kind == "ping" then return kinds.ping ~= false end
@@ -367,6 +382,13 @@ function AW.CreateWorldPins()
     local function PaintPinStyle(pin, kind, labelText, distText, share, cacheKind, isAllyName, muted)
         local st = KIND_STYLE[kind] or KIND_STYLE.cache
         muted = muted == true
+        pin.enamel:SetShown(not muted and kind ~= "downedPartyMember")
+        if kind == "cache" and cacheKind == "boss" then
+            pin.quality:SetTexture(MEDIA .. "shared\\pin-star.blp")
+            pin.quality:Show()
+        else
+            pin.quality:Hide()
+        end
         local icon = (kind == "cache" and CACHE_ICONS[cacheKind]) or st.icon
         local iconChanged = pin.iconPath ~= icon
         if iconChanged then
@@ -429,8 +451,8 @@ function AW.CreateWorldPins()
     local function SetPinLayer(pin, edge)
         if pin.onEdge == edge then return end
         pin.onEdge = edge
-        local strata = edge and "FULLSCREEN" or "LOW"
-        local level = edge and 80 or host:GetFrameLevel() + 1
+        local strata = edge and "MEDIUM" or "LOW"
+        local level = edge and 90 or host:GetFrameLevel() + 1
         pin:SetFrameStrata(strata)
         pin:SetFrameLevel(level)
         pin.pill:SetFrameStrata(strata)
@@ -673,8 +695,18 @@ function AW.CreateWorldPins()
         for i = idx + 1, MAX_PINS do pool[i]:Hide() end
     end
 
-    local lootCandidates = {}
-    local function CompareLootCandidates(a, b) return a.score < b.score end
+    -- Records are reused by insertion index, independent of display order.
+    local records = {}
+    local function Track(id, kind, state, x, y, z, name, dist, priority)
+        local i = #tracked + 1
+        local row = records[i]
+        if row then wipe(row) else row = {}; records[i] = row end
+        row.anchorId, row.kind, row.state = id, kind, state
+        row.x, row.y, row.z, row.name = x, y, z, name
+        row.dist, row.prio, row.reviveShare = dist, priority*10000 + (dist or 9999), 0
+        tracked[i] = row
+        return row
+    end
 
     local function RefreshAnchorList()
         wipe(tracked)
@@ -699,7 +731,7 @@ function AW.CreateWorldPins()
                     end
                 else
                     local aliveOk = (kind == "downedPartyMember" and a.state == "downed")
-                        or ((kind == "boss" or kind == "finalBoss") and a.state == "alive")
+                        or ((kind == "boss" or kind == "finalBoss" or kind == "riftBoss") and a.state == "alive")
                         or (kind == "guardian" and a.state == "alive")
                         or (kind == "cache" and a.state == "present")
                         or (kind == "ping" and a.state == "active")
@@ -717,18 +749,9 @@ function AW.CreateWorldPins()
                         end
                         local st = KIND_STYLE[kind]
                         local unitGuid = a.guid or (string.sub(a.anchorId, 1, 2) == "0x" and a.anchorId or nil)
-                        tracked[#tracked + 1] = {
-                            anchorId = a.anchorId,
-                            guid = unitGuid,
-                            kind = kind,
-                            state = a.state,
-                            cacheKind = a.cacheKind,
-                            x = a.x, y = a.y, z = a.z,
-                            name = a.name,
-                            reviveShare = tonumber(a.reviveShare) or 0,
-                            dist = dist,
-                            prio = (st and st.priority or 9) * 10000 + (dist or 9999),
-                        }
+                        local row = Track(a.anchorId,kind,a.state,a.x,a.y,a.z,a.name,dist,st and st.priority or 9)
+                        row.guid, row.cacheKind, row.pingKind = unitGuid, a.cacheKind, a.pingKind
+                        row.reviveShare = tonumber(a.reviveShare) or 0
                     end
                 end
             end
@@ -818,18 +841,8 @@ function AW.CreateWorldPins()
                         dist = math.sqrt(dx * dx + dy * dy)
                     end
                     local st = KIND_STYLE[effKind]
-                    tracked[#tracked + 1] = {
-                        anchorId = aid,
-                        guid = liveGuid,
-                        lairIndex = a.lairIndex,
-                        kind = effKind,
-                        state = a.state,
-                        x = lx, y = ly, z = lz,
-                        name = a.name,
-                        reviveShare = 0,
-                        dist = dist,
-                        prio = st.priority * 10000 + (dist or 9999),
-                    }
+                    local row = Track(aid,effKind,a.state,lx,ly,lz,a.name,dist,st.priority)
+                    row.guid, row.lairIndex = liveGuid, a.lairIndex
                 end
             end
         end
@@ -845,28 +858,18 @@ function AW.CreateWorldPins()
                     local dx, dy = g.x - px, g.y - py
                     dist = math.sqrt(dx * dx + dy * dy)
                 end
-                tracked[#tracked + 1] = {
-                    anchorId = g.id,
-                    kind = "portal",
-                    state = "open",
-                    x = g.x, y = g.y, z = g.z,
-                    name = g.wing,
-                    reviveShare = 0,
-                    dist = dist,
-                    prio = pst.priority * 10000 + (dist or 9999),
-                }
+                Track(g.id,"portal","open",g.x,g.y,g.z,g.wing,dist,pst.priority)
             end
         end
 
         -- Append up to MAX_LOOT_PINS highest-value unpicked loot sacks (Upgrade / Set / Starred from AZS_BAGS)
         if KindEnabled("loot") and AZS_BAGS and #AZS_BAGS > 0 then
-            wipe(lootCandidates)
             for i = 1, #AZS_BAGS do
                 local b = AZS_BAGS[i]
                 local bx, by, bz = tonumber(b and b.x), tonumber(b and b.y), tonumber(b and b.z)
                 if bx and by then
-                    local isUp = (b.up == "1" or b.up == 1 or b.up == true)
-                    local isSet = (type(b.set) == "string" and b.set ~= "")
+                    local isUp = tonumber(b.use) ~= 0 and (b.up == "1" or b.up == 1 or b.up == true)
+                    local isSet = b.set and b.set ~= "" and b.set ~= 0 and b.set ~= "0"
                     local stars = tonumber(b.stars) or 0
                     local rarity = tonumber(b.rarity) or 0
                     if isUp or isSet or stars > 0 then
@@ -876,42 +879,16 @@ function AW.CreateWorldPins()
                             dist = math.sqrt(dx * dx + dy * dy)
                         end
                         local rankScore = (isUp and 0 or 1000) + (isSet and 0 or 500) - math.min(5, stars) * 80 - rarity * 20
-                        lootCandidates[#lootCandidates + 1] = {
-                            anchorId = "bag:" .. tostring(b.id or i),
-                            x = bx, y = by, z = bz or 0,
-                            isUp = isUp, isSet = isSet, stars = stars,
-                            dist = dist,
-                            score = rankScore * 100 + (dist or 999),
-                        }
+                        local id = "bag:" .. tostring(b.id or i)
+                        seenIds[id] = true
+                        local starsText = stars > 0 and (stars <= 3 and string.rep("★", stars) or (stars .. "★")) or ""
+                        local label = isUp and L("↑ Upgrade", "↑提升") or isSet and L("Set", "套装") or L("Loot", "极品")
+                        if starsText ~= "" then label = label .. " " .. starsText end
+                        local row = Track(id,"loot","present",bx,by,bz or 0,label,dist,KIND_STYLE.loot.priority)
+                        row.isUp = isUp
+                        row.prio = KIND_STYLE.loot.priority*10000 + rankScore*.5 + math.min(dist or 999,999)*.005
                     end
                 end
-            end
-            if #lootCandidates > 1 then
-                table.sort(lootCandidates, CompareLootCandidates)
-            end
-            local lst = KIND_STYLE.loot
-            for i = 1, math.min(MAX_LOOT_PINS, #lootCandidates) do
-                local c = lootCandidates[i]
-                seenIds[c.anchorId] = true
-                local starTag = c.stars > 0 and (c.stars <= 3 and string.rep("★", c.stars) or (c.stars .. "★")) or ""
-                local lbl
-                if c.isUp then
-                    lbl = starTag ~= "" and (L("↑ Upgrade ", "↑提升 ") .. starTag) or L("↑ Upgrade", "↑提升")
-                elseif c.isSet then
-                    lbl = starTag ~= "" and (L("Set ", "套装 ") .. starTag) or L("Set", "套装")
-                else
-                    lbl = L("Loot ", "极品 ") .. starTag
-                end
-                tracked[#tracked + 1] = {
-                    anchorId = c.anchorId,
-                    kind = "loot",
-                    state = "present",
-                    x = c.x, y = c.y, z = c.z,
-                    name = lbl,
-                    reviveShare = 0,
-                    dist = c.dist,
-                    prio = lst.priority * 10000 + (c.dist or 9999),
-                }
             end
         end
 
@@ -922,9 +899,6 @@ function AW.CreateWorldPins()
         if #tracked > 1 then
             table.sort(tracked, CompareTracked)
         end
-        while #tracked > MAX_PINS do
-            tracked[#tracked] = nil
-        end
     end
 
     OnWorldProjected = function()
@@ -932,6 +906,10 @@ function AW.CreateWorldPins()
         local liveRun = InLiveRun()
         if AW.active ~= true or not s or s.worldPins == false or not (liveRun or AW.previewAll) then
             Deactivate()
+            return
+        end
+        if not AW.previewAll and _G.AZSRunMap and _G.AZSRunMap:IsShown() then
+            HideAll()
             return
         end
         if AW.previewAll and (not liveRun or #tracked == 0) then
@@ -997,10 +975,23 @@ function AW.CreateWorldPins()
         end
         for i = reqCount + 1, #requests do requests[i] = nil end
 
-        local entries = nil
-        if reqCount > 0 and AZS_ProjectWorldAnchors then
-            local proj = AZS_ProjectWorldAnchors(requests)
-            entries = proj and proj.entries
+        local entries
+        if reqCount > 0 then
+            if reqCount <= 256 then
+                local proj = AZS_ProjectWorldAnchors(requests)
+                entries = proj and proj.entries
+            else
+                entries = {}
+                local batch = {}
+                for base = 0, reqCount-1, 256 do
+                    wipe(batch)
+                    for j=1,math.min(256,reqCount-base) do batch[j] = requests[base+j] end
+                    local proj = AZS_ProjectWorldAnchors(batch)
+                    if proj and proj.entries then
+                        for j=1,#batch do entries[base+j] = proj.entries[j] end
+                    end
+                end
+            end
         end
 
         local uiW, uiH = UIParent:GetWidth() or 1280, UIParent:GetHeight() or 720
@@ -1010,128 +1001,139 @@ function AW.CreateWorldPins()
         local playerPos = AZS_GetPlayerPosition and AZS_GetPlayerPosition() or nil
 
         wipe(occupied)
-        local used = 0
+        local used, lootUsed = 0, 0
         for i = 1, #tracked do
+            if used >= MAX_PINS then break end
             local item = tracked[i]
-            local rIdx = reqItemIdx[i]
-            local res = rIdx and entries and entries[rIdx] or nil
-            local wx, wy, wz, wh = item._wx, item._wy, item._wz, item._wh
-            if not (wx and wy) then
-                wx = (res and res.worldX) or item.x
-                wy = (res and res.worldY) or item.y
-                wz = (res and res.worldZ) or item.z or 0
-            end
-
-            if (wx and wy) or (res and res.state ~= "unavailable") then
-                local distVal = (res and tonumber(res.playerDistance)) or item.dist
-                if playerPos and wx and wy then
-                    local dx, dy = wx - playerPos.x, wy - playerPos.y
-                    distVal = math.sqrt(dx * dx + dy * dy)
+            if item.kind ~= "loot" or lootUsed < MAX_LOOT_PINS then
+                local rIdx = reqItemIdx[i]
+                local res = rIdx and entries and entries[rIdx] or nil
+                local wx, wy, wz, wh = item._wx, item._wy, item._wz, item._wh
+                if not (wx and wy) then
+                    wx = (res and res.worldX) or item.x
+                    wy = (res and res.worldY) or item.y
+                    wz = (res and res.worldZ) or item.z or 0
                 end
 
-                local isBossOrGuard = (item.kind == "boss" or item.kind == "finalBoss" or item.kind == "guardian" or item.kind == "guardianLair")
-                -- Unified 3D projection standard whether nameplates are ON or OFF; tight visual headroom calibrated per model height
-                local lift = PinWorldLift(item.kind, wh)
-                local ux, uy, frontOk = ProjectDirectUi(wx, wy, (wz or 0) + lift)
-                if not frontOk and res and res.state == "onScreen" and res.x and res.y then
-                    ux, uy, frontOk = res.x * toUi, res.y * toUi, true
-                end
-                local st = smoothState[item.anchorId]
-                local pad = st and (st.edgeSince and 7 or -3) or 0
-                local insideSafe = frontOk and ux >= SAFE_X + pad and ux <= uiW - SAFE_X - pad
-                    and uy >= SAFE_Y + pad and uy <= uiH - SAFE_Y - pad
-
-                local hideBoss = isBossOrGuard and insideSafe and distVal and distVal <= BOSS_HIDE_YD
-                local hideCache = (item.kind == "cache") and insideSafe and distVal and distVal <= CACHE_HIDE_YD
-                -- High-value loot sacks & wing portals are off-screen edge relays only (never clash with native ground cards/plates)
-                local hideOffscreenOnly = (item.kind == "loot" or item.kind == "portal") and insideSafe
-                if hideBoss or hideCache or hideOffscreenOnly then
-                    smoothState[item.anchorId] = nil
-                else
-                    used = used + 1
-                    local pin = pool[used]
-                    local distInt = distVal and math.floor(distVal + .5)
-                    if item.lastDistInt ~= distInt or not item.lastDistStr then
-                        item.lastDistInt = distInt
-                        item.lastDistStr = distInt and (distInt .. DIST_UNIT) or "—"
+                if (wx and wy) or (res and res.state ~= "unavailable") then
+                    local distVal = (res and tonumber(res.playerDistance)) or item.dist
+                    if playerPos and wx and wy then
+                        local dx, dy = wx - playerPos.x, wy - playerPos.y
+                        distVal = math.sqrt(dx * dx + dy * dy)
                     end
-                    local distStr = item.lastDistStr
-                    local labelStr
-                    if item.kind == "downedPartyMember" then
-                        if item.reviveShare > .01 then
-                            local revPct = math.floor(item.reviveShare * 100 + .5)
-                            if item.lastRevPct ~= revPct then
-                                item.lastRevPct = revPct
-                                item.lastRevStr = string.format("%s %d%%", L("Revive", "救人"), revPct)
-                            end
-                            labelStr = item.lastRevStr
-                        else
-                            labelStr = item.name or L("Down", "倒地")
-                        end
-                    elseif item.kind == "cache" then
-                        if item.cacheKind == "boss" then labelStr = L("Boss Box", "首领箱")
-                        elseif item.cacheKind == "cursed" then labelStr = L("Cursed", "诅咒箱") end
-                    elseif item.kind == "guardianLair" and item.state == "asleep" then
-                        labelStr = L("Lair", "巢穴")
-                    elseif item.kind == "loot" or item.kind == "portal" then
-                        labelStr = item.name
+
+                    local isBossOrGuard = (item.kind == "boss" or item.kind == "finalBoss" or item.kind == "riftBoss" or item.kind == "guardian" or item.kind == "guardianLair")
+                    -- Unified 3D projection standard whether nameplates are ON or OFF; tight visual headroom calibrated per model height
+                    local lift = PinWorldLift(item.kind, wh)
+                    local ux, uy, frontOk = ProjectDirectUi(wx, wy, (wz or 0) + lift)
+                    if not frontOk and res and res.state == "onScreen" and res.x and res.y then
+                        ux, uy, frontOk = res.x * toUi, res.y * toUi, true
                     end
-                    local isMutedCache = (item.kind == "cache" and item.cacheKind ~= "boss" and item.cacheKind ~= "cursed" and cacheShort) == true
-                    PaintPinStyle(pin, item.kind, labelStr, distStr, item.reviveShare, item.cacheKind,
-                        item.kind == "downedPartyMember" and item.reviveShare <= .01 and item.name ~= nil,
-                        isMutedCache)
+                    local st = smoothState[item.anchorId]
+                    local pad = st and (st.edgeSince and 7 or -3) or 0
+                    local insideSafe = frontOk and ux >= SAFE_X + pad and ux <= uiW - SAFE_X - pad
+                        and uy >= SAFE_Y + pad and uy <= uiH - SAFE_Y - pad
 
-                    if not st then st = {}; smoothState[item.anchorId] = st end
-
-                    local placed = true
-                    local alpha = isMutedCache and .70 or 1
-                    if insideSafe then
-                        local tx, ty = ux, uy + 8
-                        if isBossOrGuard then
-                            if distVal and distVal < BOSS_FADE_YD then
-                                alpha = .92 * ((distVal - BOSS_HIDE_YD) / (BOSS_FADE_YD - BOSS_HIDE_YD))
-                            else
-                                alpha = .92
-                            end
-                        elseif item.kind == "cache" and distVal and distVal < CACHE_FADE_YD then
-                            alpha = alpha * ((distVal - CACHE_HIDE_YD) / (CACHE_FADE_YD - CACHE_HIDE_YD))
-                        end
-                        st.edgeSince = nil
-                        st.angle = nil
-                        PlaceWorldPin(pin, tx, ty)
+                    local hideBoss = isBossOrGuard and insideSafe and distVal and distVal <= BOSS_HIDE_YD
+                    local hideCache = (item.kind == "cache") and insideSafe and distVal and distVal <= CACHE_HIDE_YD
+                    -- High-value loot sacks & wing portals are off-screen edge relays only (never clash with native ground cards/plates)
+                    local hideOffscreenOnly = (item.kind == "loot" or item.kind == "portal") and insideSafe
+                    if hideBoss or hideCache or hideOffscreenOnly then
+                        smoothState[item.anchorId] = nil
                     else
-                        local rawAngle = nil
-                        if frontOk and ux and uy and (math.abs(ux - uiW * .5) > 1 or math.abs(uy - uiH * .5) > 1) then
-                            rawAngle = math.atan2(ux - uiW * .5, uy - uiH * .5)
-                        elseif playerPos and AW.ScreenBearing and wx and wy then
-                            livePtScratch.x = wx
-                            livePtScratch.y = wy
-                            livePtScratch.z = wz or 0
-                            rawAngle = AW.ScreenBearing(playerPos, livePtScratch)
+                        used = used + 1
+                        local pin = pool[used]
+                        local distInt = distVal and math.floor(distVal + .5)
+                        if item.lastDistInt ~= distInt or not item.lastDistStr then
+                            item.lastDistInt = distInt
+                            item.lastDistStr = distInt and (distInt .. DIST_UNIT) or "—"
                         end
-                        if rawAngle then
-                            if st.angle then
-                                local diff = (rawAngle - st.angle + math.pi) % (2 * math.pi) - math.pi
-                                if math.abs(diff) > 1.2 then
-                                    st.angle = rawAngle
-                                else
-                                    st.angle = st.angle + diff * angLerp
+                        local distStr = item.lastDistStr
+                        local labelStr
+                        if item.kind == "downedPartyMember" then
+                            if item.reviveShare > .01 then
+                                local revPct = math.floor(item.reviveShare * 100 + .5)
+                                if item.lastRevPct ~= revPct then
+                                    item.lastRevPct = revPct
+                                    item.lastRevStr = string.format("%s %d%%", L("Revive", "救人"), revPct)
                                 end
+                                labelStr = item.lastRevStr
                             else
-                                st.angle = rawAngle
+                                labelStr = item.name or L("Down", "倒地")
                             end
-                            st.edgeSince = st.edgeSince or now
-                            PlaceEdgePin(pin, st.angle, now - st.edgeSince)
-                        else
-                            placed = false
+                        elseif item.kind == "cache" then
+                            if item.cacheKind == "boss" then labelStr = L("Boss Box", "首领箱")
+                            elseif item.cacheKind == "cursed" then labelStr = L("Cursed", "诅咒箱") end
+                        elseif item.kind == "guardianLair" and item.state == "asleep" then
+                            labelStr = L("Lair", "巢穴")
+                        elseif item.kind == "ping" and item.pingKind and AZS_PingKind then
+                            local pName = AZS_PingKind(item.pingKind)
+                            if pName and pName ~= "" then labelStr = pName end
+                        elseif item.kind == "loot" or item.kind == "portal" then
+                            labelStr = item.name
                         end
-                    end
+                        local isMutedCache = (item.kind == "cache" and item.cacheKind ~= "boss" and item.cacheKind ~= "cursed" and cacheShort) == true
+                        PaintPinStyle(pin, item.kind, labelStr, distStr, item.reviveShare, item.cacheKind,
+                            item.kind == "downedPartyMember" and item.reviveShare <= .01 and item.name ~= nil,
+                            isMutedCache)
+                        if item.kind == "loot" then
+                            pin.quality:SetTexture(MEDIA .. (item.isUp and "shared\\spoils-upgrade.blp" or "shared\\pin-star.blp"))
+                            pin.quality:Show()
+                        end
 
-                    if placed then
-                        pin:SetAlpha(math.max(0, math.min(1, alpha)))
-                        pin:Show()
-                    else
-                        used = used - 1
+                        if not st then st = {}; smoothState[item.anchorId] = st end
+
+                        local placed = true
+                        local alpha = isMutedCache and .70 or 1
+                        if insideSafe then
+                            local tx, ty = ux, uy + 8
+                            if isBossOrGuard then
+                                if distVal and distVal < BOSS_FADE_YD then
+                                    alpha = .92 * ((distVal - BOSS_HIDE_YD) / (BOSS_FADE_YD - BOSS_HIDE_YD))
+                                else
+                                    alpha = .92
+                                end
+                            elseif item.kind == "cache" and distVal and distVal < CACHE_FADE_YD then
+                                alpha = alpha * ((distVal - CACHE_HIDE_YD) / (CACHE_FADE_YD - CACHE_HIDE_YD))
+                            end
+                            st.edgeSince = nil
+                            st.angle = nil
+                            PlaceWorldPin(pin, tx, ty)
+                        else
+                            local rawAngle = nil
+                            if frontOk and ux and uy and (math.abs(ux - uiW * .5) > 1 or math.abs(uy - uiH * .5) > 1) then
+                                rawAngle = math.atan2(ux - uiW * .5, uy - uiH * .5)
+                            elseif playerPos and AW.ScreenBearing and wx and wy then
+                                livePtScratch.x = wx
+                                livePtScratch.y = wy
+                                livePtScratch.z = wz or 0
+                                rawAngle = AW.ScreenBearing(playerPos, livePtScratch)
+                            end
+                            if rawAngle then
+                                if st.angle then
+                                    local diff = (rawAngle - st.angle + math.pi) % (2 * math.pi) - math.pi
+                                    if math.abs(diff) > 1.2 then
+                                        st.angle = rawAngle
+                                    else
+                                        st.angle = st.angle + diff * angLerp
+                                    end
+                                else
+                                    st.angle = rawAngle
+                                end
+                                st.edgeSince = st.edgeSince or now
+                                PlaceEdgePin(pin, st.angle, now - st.edgeSince)
+                            else
+                                placed = false
+                            end
+                        end
+
+                        if placed then
+                            if item.kind == "loot" then lootUsed = lootUsed + 1 end
+                            pin:SetAlpha(math.max(0, math.min(1, alpha)))
+                            pin:Show()
+                        else
+                            used = used - 1
+                        end
                     end
                 end
             end
@@ -1146,9 +1148,16 @@ function AW.CreateWorldPins()
             Deactivate()
             return
         end
-        if not registered and AZS_RegisterWorldAnchorFrameHandler then
-            registered = true
-            AZS_RegisterWorldAnchorFrameHandler(OnWorldProjected)
+        if not AW.previewAll and _G.AZSRunMap and _G.AZSRunMap:IsShown() then
+            HideAll()
+            return
+        end
+        local now = GetTime()
+        if not registered and AZS_RegisterWorldAnchorFrameHandler and now >= retryAfter then
+            local ok, result = pcall(AZS_RegisterWorldAnchorFrameHandler, ProjectionCallback)
+            registered = ok and result == true
+            retryAfter = now + 2
+            if registered then lastCallback = now end
         end
         if AW.previewAll and not liveRun then
             ShowPreviewPins()
@@ -1158,10 +1167,8 @@ function AW.CreateWorldPins()
         if pollElapsed >= POLL_INTERVAL then
             pollElapsed = 0
             RefreshAnchorList()
-            if not AZS_RegisterWorldAnchorFrameHandler then
-                OnWorldProjected()
-            end
         end
+        if not registered or now - lastCallback > .35 then OnWorldProjected() end
     end
 
     local function DumpDebug()

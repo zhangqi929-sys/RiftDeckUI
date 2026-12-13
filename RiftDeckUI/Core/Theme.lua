@@ -146,7 +146,10 @@ end
 local COMPACT_TIERS = {
     { 1e33, "Dc" }, { 1e30, "No" }, { 1e27, "Oc" }, { 1e24, "Sp" },
     { 1e21, "Sx" }, { 1e18, "Qi" }, { 1e15, "Qa" }, { 1e12, "T" },
-    { 1e9,  "B"  }, { 1e6,  "M"  }, { 1e3,  "k"  },
+    { 1e9,  "B"  }, { 1e6,  "M"  }, { 1e3,  "K"  },
+}
+local COMPACT_TIERS_ZH = {
+    { 1e12, "万亿" }, { 1e8, "亿" }, { 1e4, "万" },
 }
 local function Compact(value, raw)
     if raw ~= nil and raw ~= "" and AZS and AZS.CombatAmount then
@@ -162,8 +165,9 @@ local function Compact(value, raw)
     if absVal < 10000 then
         return string.format("%.0f", value >= 0 and math.floor(value) or math.ceil(value))
     end
-    for i = 1, #COMPACT_TIERS do
-        local tier = COMPACT_TIERS[i]
+    local tiers = zh and COMPACT_TIERS_ZH or COMPACT_TIERS
+    for i = 1, #tiers do
+        local tier = tiers[i]
         if absVal >= tier[1] * 0.9995 then
             local v = value / tier[1]
             return string.format(math.abs(v) >= 99.95 and "%.0f%s" or "%.1f%s", v, tier[2])
@@ -190,8 +194,23 @@ local function StatusBar(parent, width, height, tint, themed)
     return bar
 end
 
+local function SmoothHealthEnabled()
+    return not (GetCVar and GetCVar("azsSmoothHealth") == "0")
+end
+
 local function SmoothBar(bar, delta)
     local targetVal = bar.targetValue or 0
+    if not SmoothHealthEnabled() then
+        if bar.shownValue ~= targetVal then
+            bar.shownValue = targetVal
+            bar:SetValue(targetVal)
+        end
+        if bar.trailValue ~= targetVal then
+            bar.trailValue = targetVal
+            bar.trail:SetValue(targetVal)
+        end
+        return
+    end
     local shown = bar.shownValue or targetVal
     if shown ~= targetVal then
         if math.abs(shown - targetVal) < .002 then
@@ -234,6 +253,7 @@ local function SetArt(region, name)
     region:SetTexture(MEDIA .. AW.currentTheme.path .. name .. ".blp")
 end
 
+AW.zh = zh
 AW.Tint = Tint
 AW.Texture = Texture
 AW.SetArt = SetArt
@@ -244,4 +264,5 @@ AW.Text = Text
 AW.Compact = Compact
 AW.StatusBar = StatusBar
 AW.SmoothBar = SmoothBar
+AW.SmoothHealthEnabled = SmoothHealthEnabled
 AW.ApplyThemeArt = ApplyThemeArt

@@ -25,45 +25,53 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
     local headBg = Texture(header, "panel-head", "BACKGROUND", 1, 1)
     headBg:SetAllPoints()
     panelHeads[#panelHeads + 1] = headBg
-    local pin = Texture(header, "panel-pin", "ARTWORK", 10, 10)
+    local pin = Texture(header, "panel-pin", "ARTWORK", 16, 16)
     pin:ClearAllPoints()
-    pin:SetPoint("LEFT", 8, 0)
+    pin:SetPoint("LEFT", 6, 0)
     local titleText = Text(header, "GameFontHighlight", "cream")
-    titleText:SetPoint("LEFT", 22, 0)
+    titleText:SetPoint("LEFT", 26, 0)
     titleText:SetText(L("Live stats", "实时属性"))
 
     local pill = CreateFrame("Frame", nil, header)
-    pill:SetSize(64, 17)
-    pill:SetPoint("RIGHT", -6, 0)
-    local pillBg = pill:CreateTexture(nil, "BACKGROUND")
+    pill:SetSize(72, 18)
+    pill:SetPoint("RIGHT", -5, 0)
+    local pillBg = Texture(pill, "panel-pill", "BACKGROUND", 72, 18)
     pillBg:SetAllPoints()
-    pillBg:SetTexture(1, 1, 1, .08)
-    local pillFrame = CreateFrame("Frame", nil, pill)
-    pillFrame:SetAllPoints()
-    pillFrame:SetAlpha(.42)
-    for _, side in ipairs({
-        { "TOPLEFT", "TOPRIGHT", "SetHeight", 1 },
-        { "BOTTOMLEFT", "BOTTOMRIGHT", "SetHeight", 1 },
-        { "TOPLEFT", "BOTTOMLEFT", "SetWidth", 1 },
-        { "TOPRIGHT", "BOTTOMRIGHT", "SetWidth", 1 },
-    }) do
-        local b = pillFrame:CreateTexture(nil, "BORDER")
-        b:SetPoint(side[1], 0, 0)
-        b:SetPoint(side[2], 0, 0)
-        b[side[3]](b, side[4])
-        b:SetTexture(1, 1, 1, 1)
-        Tint(b, "SetVertexColor", "gold")
-    end
+    pillBg:SetTexCoord(.016, .984, .094, .906)
+    local pillHover = Texture(pill, "panel-pill", "BORDER", 72, 18)
+    pillHover:SetAllPoints()
+    pillHover:SetTexCoord(.016, .984, .094, .906)
+    pillHover:SetBlendMode("ADD")
+    Tint(pillHover, "SetVertexColor", "gold")
+    pillHover:SetAlpha(0)
+    local pillGlint = pill:CreateTexture(nil, "ARTWORK")
+    pillGlint:SetPoint("TOPLEFT", 9, -2)
+    pillGlint:SetPoint("TOPRIGHT", -9, -2)
+    pillGlint:SetHeight(1)
+    pillGlint:SetTexture("Interface\\Buttons\\WHITE8X8")
+    pillGlint:SetBlendMode("ADD")
+    Tint(pillGlint, "SetVertexColor", "gold")
+    pillGlint:SetAlpha(.48)
     local toggleText = Text(pill, "GameFontHighlightSmall", "gold")
     toggleText:SetShadowOffset(0, 0)
     do
         local f = toggleText:GetFont()
-        if f then toggleText:SetFont(f, 11) end
+        if f then toggleText:SetFont(f, 11, "OUTLINE") end
     end
     toggleText:SetPoint("CENTER", pill, "CENTER", 0, 0)
     toggleText:SetJustifyH("CENTER")
     toggleText:SetJustifyV("MIDDLE")
     toggleText:SetText(L("Details +", "详情 +"))
+    local expanded, pillHovered = false, false
+    local function RefreshPill()
+        local theme = ui.Theme()
+        local c = expanded and theme.charge or theme.gold
+        pillGlint:SetVertexColor(c[1], c[2], c[3])
+        pillGlint:SetAlpha(expanded and .82 or (pillHovered and .72 or .45))
+        pillHover:SetAlpha(pillHovered and .26 or (expanded and .12 or 0))
+    end
+    header:SetScript("OnEnter", function() pillHovered = true; RefreshPill() end)
+    header:SetScript("OnLeave", function() pillHovered = false; RefreshPill() end)
 
     local drawer = CreateFrame("Frame", nil, panel)
     drawer:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 0, -3)
@@ -78,7 +86,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
     local ROW_R, ROW_G, ROW_B = .80, .87, .93
     local DELTA_FLASH_SEC = 2.5
 
-    local function ShowStatTooltip(anchorFrame, title, valueText, desc, capText)
+    local function ShowStatTooltip(anchorFrame, title, valueText, desc, capText, extraLabel, extraValue)
         GameTooltip:SetOwner(anchorFrame, "ANCHOR_RIGHT", 6, 0)
         GameTooltip:ClearLines()
         local theme = ui.Theme()
@@ -91,6 +99,9 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
         end
         if desc and desc ~= "" then
             GameTooltip:AddLine(desc, theme.cream[1], theme.cream[2], theme.cream[3], true)
+        end
+        if extraLabel and extraValue then
+            GameTooltip:AddDoubleLine(extraLabel, extraValue, SUB_R, SUB_G, SUB_B, .45, .94, .70)
         end
         GameTooltip:Show()
     end
@@ -253,7 +264,15 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
 
         local entry = { btn = btn, spec = spec, name = nameText, val = valText, curText = "—", curCap = nil }
         btn:SetScript("OnEnter", function()
-            ShowStatTooltip(drawer, spec.tipTitle or spec.label, entry.curText, spec.desc, entry.curCap)
+            local extraLbl, extraVal
+            if spec.key == "lch" and AZS and AZS.GetLifestealHealing then
+                local healed = tonumber(AZS.GetLifestealHealing()) or 0
+                if healed > 0 then
+                    extraLbl = L("Lifesteal healing", "本局吸血治疗")
+                    extraVal = (AZS.CombatAmount and AZS.CombatAmount(healed)) or Compact(healed)
+                end
+            end
+            ShowStatTooltip(drawer, spec.tipTitle or spec.label, entry.curText, spec.desc, entry.curCap, extraLbl, extraVal)
         end)
         btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
         expandedRows[#expandedRows + 1] = entry
@@ -268,7 +287,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
         end
     end
 
-    AddTwoColSection(-8, L("Offense (5)", "进攻进阶 (5)"), { 1.00, .58, .41 }, true, {
+    AddTwoColSection(-8, L("Offense (6)", "进攻进阶 (6)"), { 1.00, .58, .41 }, true, {
         { key = "big",  label = L("Boss dmg", "首领增伤"),  tipTitle = L("Elite & boss damage", "精英与首领增伤"), style = "signedShare",
           desc = L("Bonus damage against elites and bosses (from class talents).", "对精英及首领敌人造成的额外伤害（来自职业天赋）。") },
         { key = "cnt",  label = L("Extra tgts", "额外目标"), tipTitle = L("Additional targets", "额外目标"),       style = "number",
@@ -279,6 +298,8 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
           desc = L("Increases how quickly damage-over-time effects tick.", "加快所有持续伤害（DoT）跳伤频率的百分比加成。") },
         { key = "dots", label = L("DoT stacks", "DoT层数"),  tipTitle = L("Max DoT stacks", "持续伤害层数"),       style = "number",
           desc = L("Maximum stack count allowed for DoT effects.", "持续伤害效果可叠加的最大层数。") },
+        { key = "multi", label = L("Multi-strike", "多重打击"), tipTitle = L("Multi-Strike", "多重打击"),          style = "nativePercent", capKey = "multi",
+          desc = L("Every 100% is one extra hit on the enemy a hit strikes, the rest the chance of one more.", "每 100% 对被命中的敌人多一次额外命中，余数为再多一次的几率。") },
     })
 
     AddTwoColSection(-86, L("Defense & sustain (7)", "生存续航 (7)"), { .45, .94, .70 }, false, {
@@ -313,7 +334,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
           desc = L("Bonus experience gained from every orb.", "从所有经验宝珠中获得的额外经验加成。") },
     })
 
-    local expanded, lastZoneToken, lastData = false, nil, nil
+    local lastZoneToken, lastData = nil, nil
     local function ReadNumericCap(caps, capKey, nativeCap)
         if capKey == "red" and tonumber(nativeCap) and tonumber(nativeCap) > 0 then
             return string.format("%.0f%%", tonumber(nativeCap))
@@ -445,7 +466,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
         dmg = 2.45, crit = 42, haste = 31, cdr = 36, armor = 54, pickup = 18,
         speed = 1.28, critdmg = 2.35, aoe = 1.40, dodge = 16, thorns = 120,
         lifesteal = 8, regen = 45, xp = 1.35, gold = 1.45, luck = 24, echo = 18,
-        block = 14, dr = 22, hp = 14800,
+        multi = 0.45, block = 14, dr = 22, hp = 14800,
     }
     local lastStatSig = nil
     local function ReadRunTables()
@@ -464,6 +485,7 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
         expanded = not expanded
         drawer:SetShown(expanded)
         toggleText:SetText(expanded and L("Hide −", "收起 −") or L("Details +", "详情 +"))
+        RefreshPill()
         lastStatSig = nil
         if expanded then
             local sample, native, caps, stale = ReadRunTables()
@@ -480,11 +502,12 @@ local function BuildStatsPanel(ui, Skin, panelHeads, panelSkins)
         local sample, native, caps, staleSample = ReadRunTables()
         local usePreview = (editing or AW.previewAll) and (staleSample or (next(sample) == nil and next(native) == nil))
         if usePreview then sample = PREVIEW_SAMPLE end
-        local sig = tostring(AZS_STATS_UPDATED or 0) .. ":" .. tostring(AZS_ZONE_UPDATED or 0)
+        local sig = tostring(AZS_STATS_UPDATED or 0) .. ":" .. tostring(AZS_CAPS_UPDATED or 0) .. ":" .. tostring(AZS_ZONE_UPDATED or 0)
             .. ":" .. tostring(data and data.hpm or 0) .. ":" .. (expanded and "1" or "0")
             .. ":" .. (usePreview and "P" or "L") .. ":" .. (ui.Theme().id or "")
         if sig == lastStatSig then return end
         lastStatSig = sig
+        RefreshPill()
 
         local zoneToken = AZS_ZONE_UPDATED or 0
         local sameRun = (lastZoneToken == zoneToken) and not staleSample and not usePreview
@@ -619,6 +642,27 @@ local PREVIEW_PARTY = {
     { name = AW.L("Voidweaver", "虚空织梦"), class = 9, dmg = 9400000, dps = 35600, share = 15 },
 }
 
+local function TrimOneDecimal(text)
+    if type(text) ~= "string" then return tostring(text or "0") end
+    local sign, intPart, fracPart, suffix = text:match("^([+-]?)(%d+)%.(%d%d+)(.*)$")
+    if intPart then
+        local num = tonumber(sign .. intPart .. "." .. fracPart)
+        if num then
+            return string.format("%.1f%s", num + (num >= 0 and 1e-9 or -1e-9), suffix)
+        end
+    end
+    return text
+end
+
+local function MeterCompact(value, raw)
+    if type(raw) == "string" and raw ~= "" then
+        return TrimOneDecimal(Compact(value, raw))
+    end
+    local n = tonumber(value) or 0
+    local whole = n >= 0 and math.floor(n + .5) or math.ceil(n - .5)
+    return TrimOneDecimal(Compact(whole))
+end
+
 local function FormatComma(n, raw)
     if type(raw) == "string" and raw:match("^%s*-?%d+%s*$") then
         if AZS and AZS.CombatAmount then
@@ -631,11 +675,13 @@ local function FormatComma(n, raw)
         until k == 0
         return s
     end
+    local num = tonumber(n) or 0
+    local whole = num >= 0 and math.floor(num + .5) or math.ceil(num - .5)
     if AZS and AZS.CombatAmount then
-        local out = AZS.CombatAmount(n, true)
+        local out = AZS.CombatAmount(whole, true)
         if out and out ~= "" and out ~= "–" then return out end
     end
-    local s, k = string.format("%.0f", tonumber(n) or 0)
+    local s, k = string.format("%.0f", whole)
     repeat
         s, k = string.gsub(s, "^(-?%d+)(%d%d%d)", "%1,%2")
     until k == 0
@@ -728,7 +774,7 @@ local function CreateMeterTracker(L)
         if AZS_UNITS then
             for i = 1, #AZS_UNITS do
                 local u = AZS_UNITS[i]
-                if u and u.name and (u.kind == "boss" or u.kind == "final") then
+                if u and u.name and (u.kind == "boss" or u.kind == "final" or u.kind == "rift") then
                     bossNames[u.name] = true
                     hasBoss = true
                 end
@@ -774,6 +820,7 @@ local function CreateMeterTracker(L)
             bucket = {
                 hits = 0, crits = 0, total = 0, maxHit = 0, maxCrit = 0,
                 over = 0, directAmt = 0, periodicAmt = 0, school = school or 0,
+                skippedHits = 0, skippedAmt = 0,
             }
             store.byName[lineName] = bucket
         end
@@ -846,6 +893,27 @@ local function CreateMeterTracker(L)
 
     if AZS and AZS.On then
         AZS.On("AZSZONE", ResetAll)
+        AZS.On("AZSLOGGAP", function(msg)
+            local rows = string.match(msg or "", "rows=([^;]*)")
+            if not rows then return end
+            for entry in string.gmatch(rows, "[^/]+") do
+                local name, own, n, dmg = string.match(entry, "^(.*)|(%d)|(%d+)|(%d+)$")
+                n, dmg = tonumber(n), tonumber(dmg)
+                if name and name ~= "" and own == "1" and n and n > 0 and dmg and dmg >= 0 then
+                    local bucket = runDmg.byName[name]
+                    if not bucket then
+                        bucket = {
+                            hits = 0, crits = 0, total = 0, maxHit = 0, maxCrit = 0,
+                            over = 0, directAmt = 0, periodicAmt = 0, school = 0,
+                            skippedHits = 0, skippedAmt = 0,
+                        }
+                        runDmg.byName[name] = bucket
+                    end
+                    bucket.skippedHits = (bucket.skippedHits or 0) + n
+                    bucket.skippedAmt = (bucket.skippedAmt or 0) + dmg
+                end
+            end
+        end)
         AZS.On("AZSGROUP", function(msg)
             if not AZS_List then return end
             local list = AZS_List(msg or "", GROUP_FIELDS, { dmg = "rawAmount", dps = "rawRate" })
@@ -1001,6 +1069,445 @@ local function CreateMeterTracker(L)
     }
 end
 
+-- Scheme A2 (Compact ~85%): Command KPI Card (Header + Single-Total Hero + 2x2 Left-Rail KPI Cards + Split/Party)
+local function BuildMeterTooltip(ui, panelSkins)
+    local L, Text = ui.L, ui.Text
+    local CARD_W, PAD, INNER_W = 236, 10, 216
+
+    local tip = CreateFrame("Frame", "RiftDeckUIMeterTip", UIParent)
+    tip:SetSize(CARD_W, 150)
+    tip:SetFrameStrata("TOOLTIP")
+    tip:SetClampedToScreen(true)
+    tip:EnableMouse(false)
+    tip:Hide()
+
+    ui.NineSlice(tip, "panel-base", 8, false, "BACKGROUND")
+    local surf = ui.NineSlice(tip, "panel-surface", 6, true, "BORDER")
+    surf:SetVertexColor(.04, .06, .10, .97)
+    if panelSkins then panelSkins[#panelSkins + 1] = surf end
+
+    local function SetFS(fs, size, flags)
+        local f = fs:GetFont()
+        if f then fs:SetFont(f, size, flags) end
+        fs:SetShadowOffset(0, 0)
+    end
+
+    local function MakeBox(parent, r, g, b, a, br, bg, bb, ba)
+        local box = CreateFrame("Frame", nil, parent)
+        box:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        box:SetBackdropColor(r, g, b, a)
+        box:SetBackdropBorderColor(br, bg, bb, ba)
+        return box
+    end
+
+    -- Top 2px school / class accent bar
+    local accent = tip:CreateTexture(nil, "ARTWORK")
+    accent:SetPoint("TOPLEFT", 3, -2)
+    accent:SetPoint("TOPRIGHT", -3, -2)
+    accent:SetHeight(2)
+    accent:SetTexture("Interface\\Buttons\\WHITE8X8")
+
+    -- Section 1: Header (28x28 icon + skill name + tag + share %)
+    local iconBox = MakeBox(tip, .05, .07, .11, 1, .84, .70, .40, .85)
+    iconBox:SetSize(28, 28)
+    iconBox:SetPoint("TOPLEFT", tip, "TOPLEFT", PAD, -10)
+    local iconTex = iconBox:CreateTexture(nil, "ARTWORK")
+    iconTex:SetPoint("TOPLEFT", 1, -1)
+    iconTex:SetPoint("BOTTOMRIGHT", -1, 1)
+
+    local shareVal = Text(tip, "GameFontHighlight", "gold", true)
+    SetFS(shareVal, 15, "OUTLINE")
+    shareVal:SetPoint("TOPRIGHT", tip, "TOPRIGHT", -PAD, -9)
+    shareVal:SetJustifyH("RIGHT")
+
+    local shareLbl = Text(tip, "GameFontHighlightSmall", "cream", true)
+    SetFS(shareLbl, 9)
+    shareLbl:SetTextColor(.56, .66, .76)
+    shareLbl:SetPoint("TOPRIGHT", shareVal, "BOTTOMRIGHT", 0, -1)
+    shareLbl:SetText(L("Share", "占比"))
+
+    local title = Text(tip, "GameFontHighlightSmall", "gold", true)
+    SetFS(title, 12.5, "OUTLINE")
+    title:SetPoint("TOPLEFT", iconBox, "TOPRIGHT", 7, 0)
+    title:SetWidth(128)
+    title:SetWordWrap(false)
+    title:SetJustifyH("LEFT")
+
+    local meta = Text(tip, "GameFontHighlightSmall", "cream", true)
+    SetFS(meta, 9.5)
+    meta:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+    meta:SetWidth(128)
+    meta:SetWordWrap(false)
+    meta:SetJustifyH("LEFT")
+
+    -- Section 2: Hero Band (DPS/HPS + Single Total + Share Bar + Optional Recent 5s)
+    local hero = MakeBox(tip, .07, .12, .19, .86, .34, .74, .92, .32)
+    hero:SetPoint("TOPLEFT", tip, "TOPLEFT", PAD, -44)
+    hero:SetSize(INNER_W, 52)
+
+    local rateVal = Text(hero, "GameFontHighlight", "cream", true)
+    SetFS(rateVal, 16.5, "OUTLINE")
+    rateVal:SetPoint("TOPLEFT", hero, "TOPLEFT", 8, -6)
+
+    local rateUnit = Text(hero, "GameFontHighlightSmall", "cream", true)
+    SetFS(rateUnit, 9.5, "OUTLINE")
+    rateUnit:SetTextColor(.58, .85, .98)
+    rateUnit:SetPoint("BOTTOMLEFT", rateVal, "BOTTOMRIGHT", 3, 1)
+
+    local totalVal = Text(hero, "GameFontHighlightSmall", "cream", true)
+    SetFS(totalVal, 12.5, "OUTLINE")
+    totalVal:SetPoint("TOPRIGHT", hero, "TOPRIGHT", -8, -9)
+    totalVal:SetJustifyH("RIGHT")
+
+    local totalTag = Text(hero, "GameFontHighlightSmall", "cream", true)
+    SetFS(totalTag, 9)
+    totalTag:SetTextColor(.56, .66, .76)
+    totalTag:SetPoint("BOTTOMRIGHT", totalVal, "BOTTOMLEFT", -3, 1)
+
+    local shareTrack = hero:CreateTexture(nil, "ARTWORK")
+    shareTrack:SetPoint("TOPLEFT", hero, "TOPLEFT", 8, -27)
+    shareTrack:SetSize(INNER_W - 16, 4)
+    shareTrack:SetTexture(.02, .04, .07, .92)
+
+    local shareFill = hero:CreateTexture(nil, "OVERLAY")
+    shareFill:SetPoint("TOPLEFT", shareTrack, "TOPLEFT", 0, 0)
+    shareFill:SetSize(2, 4)
+    shareFill:SetTexture("Interface\\Buttons\\WHITE8X8")
+
+    local recentDiv = hero:CreateTexture(nil, "BORDER")
+    recentDiv:SetPoint("TOPLEFT", hero, "TOPLEFT", 8, -34)
+    recentDiv:SetPoint("TOPRIGHT", hero, "TOPRIGHT", -8, -34)
+    recentDiv:SetHeight(1)
+    recentDiv:SetTexture(1, 1, 1, .08)
+
+    local recentLbl = Text(hero, "GameFontHighlightSmall", "cream", true)
+    SetFS(recentLbl, 9.5)
+    recentLbl:SetTextColor(.60, .70, .80)
+    recentLbl:SetPoint("TOPLEFT", hero, "TOPLEFT", 8, -38)
+    recentLbl:SetText(L("Recent 5s", "近 5 秒"))
+
+    local recentVal = Text(hero, "GameFontHighlightSmall", "cream", true)
+    SetFS(recentVal, 9.5, "OUTLINE")
+    recentVal:SetPoint("TOPRIGHT", hero, "TOPRIGHT", -8, -38)
+    recentVal:SetJustifyH("RIGHT")
+
+    -- Section 3A: 2x2 KPI Grid — Variant A2 (Left color rail + Left stacked label/sub + Right centered big value)
+    local kpiWrap = CreateFrame("Frame", nil, tip)
+    local kpiW, kpiH, kpiGap = 105, 36, 6
+    kpiWrap:SetSize(INNER_W, kpiH * 2 + kpiGap)
+    local kpiCards = {}
+    for idx = 1, 4 do
+        local col = (idx - 1) % 2
+        local rw = math.floor((idx - 1) / 2)
+        local c = MakeBox(kpiWrap, .08, .12, .18, .82, .36, .46, .58, .28)
+        c:SetSize(kpiW, kpiH)
+        c:SetPoint("TOPLEFT", kpiWrap, "TOPLEFT", col * (kpiW + kpiGap), -rw * (kpiH + kpiGap))
+        c.rail = c:CreateTexture(nil, "OVERLAY")
+        c.rail:SetPoint("TOPLEFT", c, "TOPLEFT", 0, 0)
+        c.rail:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 0, 0)
+        c.rail:SetWidth(2)
+        c.rail:SetTexture("Interface\\Buttons\\WHITE8X8")
+        c.lbl = Text(c, "GameFontHighlightSmall", "cream", true)
+        SetFS(c.lbl, 10)
+        c.lbl:SetTextColor(.72, .80, .88)
+        c.lbl:SetPoint("TOPLEFT", c, "TOPLEFT", 8, -5)
+        c.lbl:SetWidth(46)
+        c.lbl:SetWordWrap(false)
+        c.lbl:SetJustifyH("LEFT")
+        c.sub = Text(c, "GameFontHighlightSmall", "cream", true)
+        SetFS(c.sub, 8.5)
+        c.sub:SetTextColor(.48, .58, .68)
+        c.sub:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 8, 5)
+        c.sub:SetWidth(48)
+        c.sub:SetWordWrap(false)
+        c.sub:SetJustifyH("LEFT")
+        c.val = Text(c, "GameFontHighlightSmall", "cream", true)
+        SetFS(c.val, 12.5, "OUTLINE")
+        c.val:SetPoint("RIGHT", c, "RIGHT", -6, 0)
+        c.val:SetJustifyH("RIGHT")
+        kpiCards[idx] = c
+    end
+
+    -- Section 3B: Direct / Periodic dual split bar
+    local splitWrap = CreateFrame("Frame", nil, tip)
+    splitWrap:SetSize(INNER_W, 20)
+    local splitLeftLbl = Text(splitWrap, "GameFontHighlightSmall", "cream", true)
+    SetFS(splitLeftLbl, 9.5)
+    splitLeftLbl:SetPoint("TOPLEFT", splitWrap, "TOPLEFT", 0, 0)
+    local splitRightLbl = Text(splitWrap, "GameFontHighlightSmall", "cream", true)
+    SetFS(splitRightLbl, 9.5)
+    splitRightLbl:SetPoint("TOPRIGHT", splitWrap, "TOPRIGHT", 0, 0)
+    local splitTrack = splitWrap:CreateTexture(nil, "BACKGROUND")
+    splitTrack:SetPoint("BOTTOMLEFT", splitWrap, "BOTTOMLEFT", 0, 0)
+    splitTrack:SetSize(INNER_W, 5)
+    splitTrack:SetTexture(.03, .05, .08, .92)
+    local splitDir = splitWrap:CreateTexture(nil, "ARTWORK")
+    splitDir:SetPoint("LEFT", splitTrack, "LEFT", 0, 0)
+    splitDir:SetHeight(5)
+    splitDir:SetTexture(.28, .66, 1, .95)
+    local splitDot = splitWrap:CreateTexture(nil, "ARTWORK")
+    splitDot:SetPoint("RIGHT", splitTrack, "RIGHT", 0, 0)
+    splitDot:SetHeight(5)
+    splitDot:SetTexture(.66, .44, 1, .95)
+
+    -- Section 3C: Party Skill Breakdown (up to 5 compact visual bars)
+    local partyWrap = CreateFrame("Frame", nil, tip)
+    partyWrap:SetWidth(INNER_W)
+    local partyHdr = Text(partyWrap, "GameFontHighlightSmall", "gold", true)
+    SetFS(partyHdr, 10, "OUTLINE")
+    partyHdr:SetPoint("TOPLEFT", partyWrap, "TOPLEFT", 0, 0)
+    partyHdr:SetText(L("Top skills", "主力技能构成"))
+    local partyRows = {}
+    for k = 1, 5 do
+        local pr = CreateFrame("Frame", nil, partyWrap)
+        pr:SetSize(INNER_W, 19)
+        pr:SetPoint("TOPLEFT", partyWrap, "TOPLEFT", 0, -15 - (k - 1) * 20)
+        pr.name = Text(pr, "GameFontHighlightSmall", "cream", true)
+        SetFS(pr.name, 10)
+        pr.name:SetPoint("TOPLEFT", pr, "TOPLEFT", 0, 0)
+        pr.name:SetWidth(116)
+        pr.name:SetWordWrap(false)
+        pr.name:SetJustifyH("LEFT")
+        pr.val = Text(pr, "GameFontHighlightSmall", "cream", true)
+        SetFS(pr.val, 9.5)
+        pr.val:SetPoint("TOPRIGHT", pr, "TOPRIGHT", 0, 0)
+        pr.val:SetJustifyH("RIGHT")
+        pr.track = pr:CreateTexture(nil, "BACKGROUND")
+        pr.track:SetPoint("BOTTOMLEFT", pr, "BOTTOMLEFT", 0, 1)
+        pr.track:SetSize(INNER_W, 4)
+        pr.track:SetTexture(.04, .06, .09, .86)
+        pr.fill = pr:CreateTexture(nil, "ARTWORK")
+        pr.fill:SetPoint("LEFT", pr.track, "LEFT", 0, 0)
+        pr.fill:SetHeight(4)
+        pr.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
+        partyRows[k] = pr
+    end
+    local partyMore = Text(partyWrap, "GameFontHighlightSmall", "cream", true)
+    SetFS(partyMore, 9)
+    partyMore:SetTextColor(.56, .66, .76)
+
+    function tip:HideTip()
+        self.owner = nil
+        if self:IsShown() then self:Hide() end
+    end
+
+    function tip:ShowForRow(owner, ctx)
+        local theme = ui.Theme()
+        local tab = ctx.tab
+        local ac = ctx.accent
+        self.owner = owner
+
+        accent:SetVertexColor(ac[1], ac[2], ac[3], .95)
+        iconBox:SetBackdropBorderColor(theme.gold[1], theme.gold[2], theme.gold[3], .82)
+        if ctx.classToken and AZS_SetClassIcon then
+            iconTex:SetTexCoord(0, 1, 0, 1)
+            AZS_SetClassIcon(iconTex, ctx.classToken)
+        else
+            iconTex:SetTexture(ctx.iconTex or "Interface\\Icons\\Ability_Warrior_Cleave")
+            if ctx.iconCoords then
+                iconTex:SetTexCoord(ctx.iconCoords[1], ctx.iconCoords[2], ctx.iconCoords[3], ctx.iconCoords[4])
+            else
+                iconTex:SetTexCoord(.07, .93, .07, .93)
+            end
+        end
+
+        title:SetText(ctx.name or "")
+        if tab == "party" then
+            title:SetTextColor(ac[1], ac[2], ac[3])
+        else
+            title:SetTextColor(theme.gold[1], theme.gold[2], theme.gold[3])
+        end
+        meta:SetText(ctx.metaText or "")
+        meta:SetTextColor(ctx.metaCol[1], ctx.metaCol[2], ctx.metaCol[3])
+
+        shareVal:SetFormattedText("%.1f%%", ctx.share or 0)
+        shareVal:SetTextColor(1, .89, .58)
+
+        -- Hero Band
+        local hasRecent = ctx.recent ~= nil
+        local heroH = hasRecent and 52 or 35
+        hero:SetHeight(heroH)
+        hero:SetBackdropBorderColor(theme.charge[1], theme.charge[2], theme.charge[3], .30)
+        rateVal:SetText(MeterCompact(ctx.dps, ctx.rawRate))
+        rateVal:SetTextColor(theme.charge[1], theme.charge[2], theme.charge[3])
+        rateUnit:SetText(tab == "heal" and "HPS" or (tab == "taken" and "DTPS" or "DPS"))
+        totalTag:SetText(tab == "heal" and L("Total", "总疗") or (tab == "taken" and L("Taken", "承受") or L("Total", "总伤")))
+        totalVal:SetText(MeterCompact(ctx.dmg, ctx.rawAmount))
+
+        local shareFrac = math.max(.02, math.min(1, (ctx.share or 0) / 100))
+        shareFill:SetWidth(math.max(2, (INNER_W - 16) * shareFrac))
+        shareFill:SetVertexColor(ac[1], ac[2], ac[3], .95)
+
+        recentDiv:SetShown(hasRecent)
+        recentLbl:SetShown(hasRecent)
+        recentVal:SetShown(hasRecent)
+        if hasRecent then
+            local deltaTxt = ""
+            if (ctx.dps or 0) > 0 then
+                local diffPct = (ctx.recent - ctx.dps) / ctx.dps * 100
+                if math.abs(diffPct) >= 1 then
+                    deltaTxt = string.format(" (%s%.0f%%)", diffPct > 0 and "+" or "", diffPct)
+                end
+            end
+            recentVal:SetText(MeterCompact(ctx.recent) .. "/s" .. deltaTxt)
+            if ctx.recent >= (ctx.dps or 0) then
+                recentVal:SetTextColor(.34, .94, .62)
+            else
+                recentVal:SetTextColor(1, .74, .34)
+            end
+        end
+
+        local yCursor = 44 + heroH
+        kpiWrap:Hide()
+        splitWrap:Hide()
+        partyWrap:Hide()
+
+        if tab == "party" then
+            local spells = ctx.partySpells
+            local n = spells and math.min(5, #spells) or 0
+            if n > 0 then
+                partyWrap:ClearAllPoints()
+                partyWrap:SetPoint("TOPLEFT", tip, "TOPLEFT", PAD, -(yCursor + 7))
+                partyHdr:SetText(L("Top skills", "主力技能构成"))
+                local pal = METER_PALETTE.damage
+                for k = 1, 5 do
+                    local pr = partyRows[k]
+                    local sp = spells[k]
+                    if sp then
+                        local col = pal[math.min(k, #pal)]
+                        pr.name:SetText(tostring(sp.name or ""))
+                        pr.val:SetFormattedText("%s |cff8fa2b8(%.1f%%)|r", MeterCompact(sp.dmg, sp.rawAmount), tonumber(sp.pct) or 0)
+                        pr.fill:SetWidth(math.max(2, INNER_W * math.min(1, (tonumber(sp.pct) or 0) / 100)))
+                        pr.fill:SetVertexColor(col[1], col[2], col[3], .92)
+                        pr:Show()
+                    else
+                        pr:Hide()
+                    end
+                end
+                local extra = #spells - n
+                local pH = 15 + n * 20
+                if extra > 0 then
+                    partyMore:ClearAllPoints()
+                    partyMore:SetPoint("TOPLEFT", partyWrap, "TOPLEFT", 0, -(pH + 2))
+                    partyMore:SetFormattedText(L("+ %d more (click row)", "其余 %d 项（点击展开）"), extra)
+                    partyMore:Show()
+                    pH = pH + 13
+                else
+                    partyMore:Hide()
+                end
+                partyWrap:SetHeight(pH)
+                partyWrap:Show()
+                yCursor = yCursor + 7 + pH
+            elseif ctx.topSpell and ctx.topSpell ~= "" then
+                partyWrap:ClearAllPoints()
+                partyWrap:SetPoint("TOPLEFT", tip, "TOPLEFT", PAD, -(yCursor + 7))
+                partyHdr:SetText(L("Top spell", "主力技能"))
+                local pr = partyRows[1]
+                pr.name:SetText(tostring(ctx.topSpell))
+                pr.val:SetText(MeterCompact(tonumber(ctx.topDps) or 0) .. "/s")
+                pr.fill:SetWidth(INNER_W)
+                pr.fill:SetVertexColor(ac[1], ac[2], ac[3], .78)
+                pr:Show()
+                for k = 2, 5 do partyRows[k]:Hide() end
+                partyMore:Hide()
+                partyWrap:SetHeight(35)
+                partyWrap:Show()
+                yCursor = yCursor + 7 + 35
+            end
+        elseif ctx.log and ((ctx.log.hits or 0) + (ctx.log.skippedHits or 0)) > 0 then
+            local log = ctx.log
+            local loggedHits = log.hits or 0
+            local skipHits = log.skippedHits or 0
+            local allHits = loggedHits + skipHits
+            local allTotal = (log.total or 0) + (log.skippedAmt or 0)
+            kpiWrap:ClearAllPoints()
+            kpiWrap:SetPoint("TOPLEFT", tip, "TOPLEFT", PAD, -(yCursor + 7))
+
+            kpiCards[1].rail:SetVertexColor(1, .88, .44, .88)
+            kpiCards[1].lbl:SetText(L("Crit", "暴击"))
+            kpiCards[1].val:SetTextColor(1, .88, .44)
+            if loggedHits > 0 then
+                local critPct = log.crits / loggedHits * 100
+                kpiCards[1].val:SetFormattedText("%.1f%%", critPct)
+                if skipHits > 0 then
+                    kpiCards[1].sub:SetFormattedText(L("Sample %d/%d", "采样%d/%d"), log.crits, loggedHits)
+                else
+                    kpiCards[1].sub:SetFormattedText(loggedHits < 1000 and L("%d/%d", "%d/%d次") or "%d/%d", log.crits, loggedHits)
+                end
+            else
+                kpiCards[1].val:SetText("—")
+                kpiCards[1].sub:SetText(L("Throttled", "已限流"))
+            end
+
+            local isCritMax = (log.crits > 0 and log.maxCrit == log.maxHit)
+            kpiCards[2].rail:SetVertexColor(1, .64, .40, .88)
+            kpiCards[2].lbl:SetText(L("Peak", "单次"))
+            kpiCards[2].val:SetText(log.maxHit > 0 and MeterCompact(log.maxHit) or "—")
+            kpiCards[2].val:SetTextColor(1, .64, .40)
+            kpiCards[2].sub:SetText(log.maxHit > 0 and (isCritMax and L("Crit peak", "暴击峰值") or L("Normal", "常规峰值")) or L("Throttled", "已限流"))
+
+            kpiCards[3].rail:SetVertexColor(theme.cream[1], theme.cream[2], theme.cream[3], .82)
+            kpiCards[3].lbl:SetText(tab == "heal" and L("Avg", "均疗") or L("Avg", "均伤"))
+            kpiCards[3].val:SetText(MeterCompact(allTotal / allHits))
+            kpiCards[3].val:SetTextColor(theme.cream[1], theme.cream[2], theme.cream[3])
+            kpiCards[3].sub:SetFormattedText(L("%d hits", "共%d次"), allHits)
+
+            if tab == "heal" then
+                local effPct = math.max(0, 1 - (log.over or 0) / math.max(1, allTotal)) * 100
+                kpiCards[4].rail:SetVertexColor(.34, .94, .62, .88)
+                kpiCards[4].lbl:SetText(L("Eff.", "有效"))
+                kpiCards[4].val:SetFormattedText("%.1f%%", effPct)
+                kpiCards[4].val:SetTextColor(.34, .94, .62)
+                kpiCards[4].sub:SetText(L("Over", "过量") .. MeterCompact(log.over or 0))
+            else
+                local overPct = (log.over or 0) / math.max(1, allTotal) * 100
+                kpiCards[4].rail:SetVertexColor(.74, .82, .90, (log.over or 0) > 0 and .82 or .55)
+                kpiCards[4].lbl:SetText(L("Over", "过量"))
+                kpiCards[4].val:SetFormattedText("%.1f%%", overPct)
+                kpiCards[4].val:SetTextColor(.78, .85, .92)
+                kpiCards[4].sub:SetText((log.over or 0) > 0 and MeterCompact(log.over) or L("None", "无过量"))
+            end
+
+            kpiWrap:Show()
+            yCursor = yCursor + 7 + (kpiH * 2 + kpiGap)
+
+            if log.directAmt > 0 and log.periodicAmt > 0 then
+                local totalLogged = math.max(1, log.total)
+                local dPct = log.directAmt / totalLogged * 100
+                local pPct = math.max(0, 100 - dPct)
+                splitWrap:ClearAllPoints()
+                splitWrap:SetPoint("TOPLEFT", tip, "TOPLEFT", PAD, -(yCursor + 6))
+                splitLeftLbl:SetFormattedText(tab == "heal" and L("Direct %.0f%%", "直疗 %.0f%%") or L("Direct %.0f%%", "直伤 %.0f%%"), dPct)
+                splitLeftLbl:SetTextColor(.44, .78, 1)
+                splitRightLbl:SetFormattedText(L("DoT %.0f%%", "持续 %.0f%%"), pPct)
+                splitRightLbl:SetTextColor(.78, .58, 1)
+                local dW = math.max(2, math.floor(INNER_W * (dPct / 100) + .5))
+                splitDir:SetWidth(dW)
+                splitDot:SetWidth(math.max(2, INNER_W - dW))
+                splitWrap:Show()
+                yCursor = yCursor + 6 + 20
+            end
+        end
+
+        self:SetHeight(yCursor + 10)
+        self:ClearAllPoints()
+        local rx = owner:GetCenter()
+        local ux = UIParent:GetCenter()
+        if rx and ux and rx < ux then
+            self:SetPoint("LEFT", owner, "RIGHT", 10, 0)
+        else
+            self:SetPoint("RIGHT", owner, "LEFT", -10, 0)
+        end
+        self:Show()
+    end
+
+    return tip
+end
+
 local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
     local L, Text, Tint, Texture = ui.L, ui.Text, ui.Tint, ui.Texture
     local meter = ui.Group("meter", L("Damage meter", "战斗统计"), METER_DEFAULT_W, METER_DEFAULT_H, "BOTTOMRIGHT", -18, 22)
@@ -1013,11 +1520,11 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
     local headBg = Texture(header, "panel-head", "BACKGROUND", 1, 1)
     headBg:SetAllPoints()
     panelHeads[#panelHeads + 1] = headBg
-    local pin = Texture(header, "panel-pin", "ARTWORK", 10, 10)
+    local pin = Texture(header, "panel-pin", "ARTWORK", 16, 16)
     pin:ClearAllPoints()
-    pin:SetPoint("LEFT", 8, 0)
+    pin:SetPoint("LEFT", 6, 0)
     local titleText = Text(header, "GameFontHighlight", "cream")
-    titleText:SetPoint("LEFT", 22, 0)
+    titleText:SetPoint("LEFT", 26, 0)
     titleText:SetText(L("Damage meter", "战斗统计"))
     local collapseText = Text(header, "GameFontHighlightSmall", "gold")
     collapseText:SetPoint("RIGHT", -9, 0)
@@ -1040,7 +1547,8 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
     local selectedPeer, meterHudActive = nil, false
     local tabButtons, rows = {}, {}
     local tracker = CreateMeterTracker(L)
-    local RefreshTabs, Update, RefreshFlyout
+    local meterTip = BuildMeterTooltip(ui, panelSkins)
+    local RefreshTabs, Update, RefreshFlyout, RowIcon
 
     -- Side Flyout Teammate Breakdown Subcard (Option 2B: pops inward beside Meter when clicking a teammate row!)
     local flyout = CreateFrame("Frame", "RiftDeckUIMeterFlyout", meter)
@@ -1185,7 +1693,7 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
                 r.fill:SetWidth(math.max(4, 206 * math.min(1, (tonumber(sp.dmg) or 0) / top)))
                 r.fill:SetVertexColor(col[1], col[2], col[3], .55)
                 r.name:SetText(tostring(sp.name or ""))
-                r.val:SetFormattedText("%s (%.0f%%)", Compact(tonumber(sp.dmg) or 0), tonumber(sp.pct) or 0)
+                r.val:SetFormattedText("%s (%.0f%%)", MeterCompact(tonumber(sp.dmg) or 0, sp.rawAmount), tonumber(sp.pct) or 0)
                 r:Show()
             else
                 r:Hide()
@@ -1221,6 +1729,7 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
             if activeTab ~= spec.key then
                 activeTab = spec.key
                 scrollOffset = 0
+                meterTip:HideTip()
                 if activeTab ~= "party" then
                     selectedPeer = nil
                     flyout:Hide()
@@ -1295,112 +1804,75 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
         local function ShowRowTooltip(self)
             local entry = self.entry
             if not entry then return end
+            GameTooltip:Hide()
             local theme = ui.Theme()
             local dmg = tonumber(entry.dmg) or 0
             local dps = tonumber(entry.dps) or 0
             local share = EntrySharePct(entry, dmg, curTotal)
             local log, isRunFallback = tracker.Lookup(activeTab, entry)
 
-            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-            GameTooltip:ClearLines()
-
             local dispName = (entry.spell == 0 and entry.name == "Lifesteal")
                 and ((AZS_L and AZS_L["Lifesteal"]) or L("Lifesteal", "吸血"))
                 or tostring(entry.name or "")
+
+            local iconTex, iconCoords = RowIcon(entry)
+            local classToken = activeTab == "party" and MeterClassToken(entry.class) or nil
+            local accentCol, metaText, metaCol
             if activeTab == "party" then
-                local col = MeterClassRgb(MeterClassToken(entry.class))
-                GameTooltip:AddLine(dispName, col[1], col[2], col[3])
+                accentCol = MeterClassRgb(classToken)
+                local classLoc = classToken and ((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[classToken]) or classToken)
+                metaText = classLoc or L("Teammate", "队伍成员")
+                metaCol = accentCol
             else
-                local school = log and SchoolName(log.school, L)
-                local tag = school
-                if entry.proc == 1 or entry.proc == "1" then
-                    tag = tag and (tag .. " · " .. L("Proc", "触发")) or L("Proc", "触发")
+                local schoolName = log and SchoolName(log.school, L)
+                local schoolCol = log and SchoolColor(log.school)
+                accentCol = schoolCol
+                    or (activeTab == "heal" and METER_PALETTE.heal[1])
+                    or (activeTab == "taken" and METER_PALETTE.taken[1])
+                    or (activeTab == "boss" and METER_PALETTE.boss[1])
+                    or theme.gold
+                metaCol = schoolCol or { .68, .80, .90 }
+                local parts = {}
+                if schoolName then parts[#parts + 1] = schoolName end
+                if entry.proc == 1 or entry.proc == "1" then parts[#parts + 1] = L("Proc", "触发") end
+                if activeTab == "boss" then
+                    local bossName = ActiveBossName()
+                    if bossName then parts[#parts + 1] = bossName end
+                elseif isRunFallback then
+                    parts[#parts + 1] = L("Run log", "本局日志")
                 end
-                if tag then
-                    GameTooltip:AddDoubleLine(dispName, tag,
-                        theme.gold[1], theme.gold[2], theme.gold[3], .68, .80, .90)
-                else
-                    GameTooltip:AddLine(dispName, unpack(theme.gold))
-                end
+                metaText = #parts > 0 and table.concat(parts, " · ")
+                    or (activeTab == "heal" and L("Healing source", "治疗来源")
+                        or (activeTab == "taken" and L("Incoming source", "承伤来源") or L("Damage source", "伤害来源")))
             end
 
-            if activeTab == "boss" then
-                local bossName = ActiveBossName()
-                if bossName then
-                    GameTooltip:AddDoubleLine(L("Boss target", "统计首领"), bossName, .76, .84, .90, 1, .68, .54)
-                end
-            end
-
-            GameTooltip:AddDoubleLine(activeTab == "heal" and L("Healing", "总治疗") or (activeTab == "taken" and L("Damage taken", "总承伤") or L("Damage", "总伤害")),
-                FormatComma(dmg, entry.rawAmount), .76, .84, .90, unpack(theme.cream))
-            GameTooltip:AddDoubleLine(activeTab == "heal" and "HPS" or (activeTab == "taken" and "DTPS" or "DPS"),
-                string.format("%s  (%.1f%%)", Compact(dps), share),
-                .76, .84, .90, unpack(theme.charge))
-
-            local recent = tracker.RecentEntryRate(activeTab, entry)
-            if recent then
-                GameTooltip:AddDoubleLine(L("Recent 5s", "近 5 秒"), Compact(recent) .. "/s",
-                    .76, .84, .90, .54, .95, .74)
-            end
-
-            if activeTab == "party" then
-                local spells = tracker.GetPartySpells(entry.name)
-                if spells and #spells > 0 then
-                    GameTooltip:AddLine(" ")
-                    GameTooltip:AddLine(L("Skill breakdown", "技能构成明细"), unpack(theme.gold))
-                    local limit = math.min(6, #spells)
-                    for k = 1, limit do
-                        local sp = spells[k]
-                        GameTooltip:AddDoubleLine(sp.name, string.format("%s  (%.1f%%)", Compact(sp.dmg), sp.pct),
-                            .88, .92, .96, .78, .86, .92)
-                    end
-                    if #spells > limit then
-                        GameTooltip:AddLine(string.format(L("… and %d more", "… 其余 %d 项"), #spells - limit), .58, .66, .74)
-                    end
-                elseif entry.top and entry.top ~= "" then
-                    GameTooltip:AddDoubleLine(L("Top spell", "主力技能"),
-                        tostring(entry.top) .. " · " .. Compact(tonumber(entry.topdps) or 0) .. "/s",
-                        .76, .84, .90, unpack(theme.cream))
-                end
-            elseif log and log.hits > 0 then
-                GameTooltip:AddLine(" ")
-                GameTooltip:AddLine(isRunFallback and L("Run combat log", "本局日志参考") or L("Combat log details", "战斗日志明细"),
-                    unpack(theme.gold))
-                local critPct = log.crits / log.hits * 100
-                GameTooltip:AddDoubleLine(L("Hits / Crit rate", "命中 / 暴击率"),
-                    string.format(L("%d hits · %d crit (%.1f%%)", "%d 次 · 暴击 %d (%.1f%%)"), log.hits, log.crits, critPct),
-                    .76, .84, .90, 1, .88, .44)
-                local maxTag = (log.crits > 0 and log.maxCrit == log.maxHit) and L(" (Crit)", " (暴击)") or ""
-                GameTooltip:AddDoubleLine(L("Avg / Max hit", "平均 / 最高"),
-                    string.format(L("Avg %s · Max %s%s", "均 %s · 最高 %s%s"), Compact(log.total / log.hits), Compact(log.maxHit), maxTag),
-                    .76, .84, .90, unpack(theme.cream))
-                if log.directAmt > 0 and log.periodicAmt > 0 then
-                    local totalLogged = math.max(1, log.total)
-                    GameTooltip:AddDoubleLine(L("Direct / Periodic", "直伤 / 持续"),
-                        string.format(activeTab == "heal" and L("Direct %.0f%% · HoT %.0f%%", "直疗 %.0f%% · 持续 %.0f%%")
-                            or L("Direct %.0f%% · DoT %.0f%%", "直伤 %.0f%% · 持续 %.0f%%"),
-                            log.directAmt / totalLogged * 100, log.periodicAmt / totalLogged * 100),
-                        .76, .84, .90, .82, .74, 1)
-                end
-                if activeTab == "heal" then
-                    local effPct = math.max(0, 1 - log.over / math.max(1, log.total)) * 100
-                    GameTooltip:AddDoubleLine(L("Effective / Overheal", "有效 / 过量"),
-                        string.format(L("%.1f%% eff · Over %s", "%.1f%% 有效 · 过量 %s"), effPct, Compact(log.over)),
-                        .76, .84, .90, .48, .94, .68)
-                elseif log.over > 0 then
-                    GameTooltip:AddDoubleLine(L("Overkill", "过量伤害"),
-                        string.format("%s (%.1f%%)", Compact(log.over), log.over / math.max(1, log.total) * 100),
-                        .76, .84, .90, .82, .86, .92)
-                end
-            end
-
-            GameTooltip:Show()
+            meterTip:ShowForRow(self, {
+                tab = activeTab,
+                name = dispName,
+                iconTex = iconTex,
+                iconCoords = iconCoords,
+                classToken = classToken,
+                accent = accentCol,
+                metaText = metaText,
+                metaCol = metaCol,
+                dmg = dmg,
+                rawAmount = entry.rawAmount,
+                dps = dps,
+                rawRate = entry.rawRate,
+                share = share,
+                recent = tracker.RecentEntryRate(activeTab, entry),
+                log = log,
+                partySpells = activeTab == "party" and tracker.GetPartySpells(entry.name) or nil,
+                topSpell = entry.top,
+                topDps = entry.topdps,
+            })
         end
         row.ShowTooltip = ShowRowTooltip
         row:SetScript("OnEnter", ShowRowTooltip)
-        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        row:SetScript("OnLeave", function() meterTip:HideTip() end)
         row:SetScript("OnClick", function(self)
             if activeTab ~= "party" or not self.entry or not self.entry.name then return end
+            meterTip:HideTip()
             if selectedPeer == self.entry.name then
                 selectedPeer = nil
                 flyout:Hide()
@@ -1438,6 +1910,7 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
     footHit:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 4, 22)
     footHit:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -18, 2)
     local function ShowFooterTooltip(self)
+        meterTip:HideTip()
         local theme = ui.Theme()
         local tabTitle = L("Damage summary", "战斗统计汇总")
         for _, spec in ipairs(tabsSpec) do
@@ -1449,10 +1922,10 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
         GameTooltip:AddDoubleLine(activeTab == "heal" and L("Exact healing", "精确总治疗") or (activeTab == "taken" and L("Exact damage taken", "精确总承伤") or L("Exact total", "精确总伤害")),
             FormatComma(curTotal), .76, .84, .90, unpack(theme.cream))
         GameTooltip:AddDoubleLine(activeTab == "heal" and L("Average HPS", "全程秒疗") or (activeTab == "taken" and L("Average DTPS", "全程承秒") or L("Average DPS", "全程秒伤")),
-            Compact(curRate) .. "/s", .76, .84, .90, unpack(theme.charge))
+            MeterCompact(curRate) .. "/s", .76, .84, .90, unpack(theme.charge))
         local recentTotal = tracker.RecentTotalRate(activeTab)
         if recentTotal then
-            GameTooltip:AddDoubleLine(L("Recent 5s total", "近 5 秒团队/全局速率"), Compact(recentTotal) .. "/s",
+            GameTooltip:AddDoubleLine(L("Recent 5s total", "近 5 秒团队/全局速率"), MeterCompact(recentTotal) .. "/s",
                 .76, .84, .90, .54, .95, .74)
         end
         local runT = AZS_GetRunTime and AZS_GetRunTime() or 0
@@ -1593,11 +2066,13 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
         collapseText:SetText(collapsed and "+" or "−")
         meter:SetHeight(collapsed and 26 or curH)
         if collapsed then
+            meterTip:HideTip()
             flyout:Hide()
         elseif Update then
             Update(lastEditing, true)
         end
     end)
+    meter:HookScript("OnHide", function() meterTip:HideTip() end)
 
     meter:EnableMouseWheel(true)
     meter:SetScript("OnMouseWheel", function(_, delta)
@@ -1660,7 +2135,7 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
     local spellIconCache = {}
     local lastMeterUpdate = 0
 
-    local function RowIcon(entry)
+    RowIcon = function(entry)
         if entry.icon then return entry.icon, nil end
         if activeTab == "party" then
             local token = MeterClassToken(entry.class)
@@ -1792,23 +2267,27 @@ local function BuildMeterPanel(ui, Skin, panelHeads, panelSkins)
                     local cream = ui.Theme().cream
                     row.name:SetTextColor(cream[1], cream[2], cream[3])
                 end
-                row.value:SetFormattedText("%s (%.0f%%)", Compact(dps), share)
+                row.value:SetFormattedText("%s (%.0f%%)", MeterCompact(dps, entry.rawRate), share)
                 row.fill:SetWidth(math.max(2, barW * math.min(1, dmg / topDmg)))
                 row.fill:SetVertexColor(col[1], col[2], col[3], .92)
                 row:Show()
-                if GameTooltip:IsShown() and GameTooltip:IsOwned(row) and row.ShowTooltip then
+                if meterTip:IsShown() and meterTip.owner == row and row.ShowTooltip then
                     row:ShowTooltip()
                 end
             else
+                if meterTip.owner == row then meterTip:HideTip() end
                 row:Hide()
             end
         end
-        for i = visibleRows + 1, METER_MAX_ROWS do rows[i]:Hide() end
+        for i = visibleRows + 1, METER_MAX_ROWS do
+            if meterTip.owner == rows[i] then meterTip:HideTip() end
+            rows[i]:Hide()
+        end
 
         local rateLabel = activeTab == "heal" and L("HPS ", "总秒疗 ")
             or (activeTab == "taken" and L("DTPS ", "总承秒 ") or L("DPS ", "总秒伤 "))
-        footRate:SetText(rateLabel .. Compact(curRate))
-        footTotal:SetText(L("Total ", "总计 ") .. Compact(curTotal))
+        footRate:SetText(rateLabel .. MeterCompact(curRate))
+        footTotal:SetText(L("Total ", "总计 ") .. MeterCompact(curTotal))
         if RefreshFlyout then RefreshFlyout() end
         if GameTooltip:IsShown() and GameTooltip:IsOwned(footHit) then
             ShowFooterTooltip(footHit)
@@ -2037,11 +2516,12 @@ function AW.CreateCombatPanels(ui)
         local headBg = Texture(header, "panel-head", "BACKGROUND", 1, 1)
         headBg:SetAllPoints()
         panelHeads[#panelHeads + 1] = headBg
-        local badge = Texture(header, dot == "lairs" and "jewel" or "panel-pin", "ARTWORK", 10, 10)
+        local isLair = dot == "lairs"
+        local badge = Texture(header, isLair and "jewel" or "panel-pin", "ARTWORK", isLair and 14 or 16, isLair and 14 or 16)
         badge:ClearAllPoints()
-        badge:SetPoint("LEFT", 8, 0)
+        badge:SetPoint("LEFT", isLair and 7 or 6, 0)
         local titleText = Text(header, "GameFontHighlight", "cream")
-        titleText:SetPoint("LEFT", 22, 0)
+        titleText:SetPoint("LEFT", 26, 0)
         if dot == "tracker" then
             titleText:SetPoint("RIGHT", header, "RIGHT", -23, 0)
             titleText:SetJustifyH("LEFT")
@@ -2308,7 +2788,7 @@ function AW.CreateCombatPanels(ui)
         if liveBoss and AZS_UNITS then
             for i = 1, #AZS_UNITS do
                 local u = AZS_UNITS[i]
-                if u and u.name and u.name ~= "" and (u.kind == "boss" or u.kind == "final") then
+                if u and u.name and u.name ~= "" and (u.kind == "boss" or u.kind == "final" or u.kind == "rift") then
                     return u.name
                 end
             end

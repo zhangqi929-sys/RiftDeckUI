@@ -947,21 +947,35 @@ local function ProfileChecksum(text)
     return string.format("%04x", h)
 end
 
+local previousLayout
+local layoutKeys = { "preset", "globalScale", "chatWidth", "chatHeight", "meterWidth", "meterHeight", "sizes", "positions" }
+function AW.UndoPreset()
+    local old = previousLayout
+    if not old or not AW.settings then return end
+    previousLayout = nil
+    for _, k in ipairs(layoutKeys) do AW.settings[k] = old[k] end
+    local anchor = MinimapAnchor()
+    if anchor and old.map and old.map[1] then anchor:UpdatePosition(unpack(old.map)) end
+    if AW.OnProfileApplied then AW.OnProfileApplied() end
+end
+function AW.CanUndoPreset() return previousLayout ~= nil end
+
 local function ApplyLayoutPreset(presetId)
     local settings = AW.settings
     local preset = AW.layoutPresets and AW.layoutPresets[presetId]
     if not settings or not preset then return false end
+    local anchor = MinimapAnchor()
+    previousLayout = { map = anchor and {anchor:GetPosition()} }
+    for _, k in ipairs(layoutKeys) do previousLayout[k] = settings[k] end
     settings.preset = presetId
     settings.globalScale = preset.globalScale or 100
     settings.chatWidth = preset.chatWidth or 370
     settings.chatHeight = preset.chatHeight or 180
     settings.meterWidth = 283
     settings.meterHeight = 193
-    settings.sizes = settings.sizes or {}
-    wipe(settings.sizes)
+    settings.sizes = {}
     for k, v in pairs(preset.sizes or {}) do settings.sizes[k] = v end
-    settings.positions = settings.positions or {}
-    wipe(settings.positions)
+    settings.positions = {}
     for k, v in pairs(preset.positions or {}) do
         settings.positions[k] = { x = v.x, y = v.y, width = v.width, height = v.height, edge = v.edge }
     end

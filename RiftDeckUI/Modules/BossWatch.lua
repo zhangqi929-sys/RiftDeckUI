@@ -596,16 +596,17 @@ function AW.CreateBossWatch()
         for i = 1, #bosses do
             local row = bosses[i]
             if row:IsShown() then
+                local smooth = not AW.SmoothHealthEnabled or AW.SmoothHealthEnabled()
                 local dst = row.targetShare or 0
                 local cur = row.shownShare or dst
                 if cur ~= dst then
-                    if math.abs(cur - dst) < .002 then cur = dst else cur = cur + (dst - cur) * math.min(1, delta * 16) end
+                    if not smooth or math.abs(cur - dst) < .002 then cur = dst else cur = cur + (dst - cur) * math.min(1, delta * 16) end
                     row.shownShare = cur
                     row.health:SetValue(cur)
                 end
                 local trail = row.trailShare or cur
                 if trail ~= cur then
-                    if trail < cur or trail - cur < .002 then
+                    if not smooth or trail < cur or trail - cur < .002 then
                         trail = cur
                     else
                         trail = trail - (trail - cur) * math.min(1, delta * 4.2)
@@ -643,9 +644,10 @@ function AW.CreateBossWatch()
         if vaultRow:IsShown() then
             local v = AZS_VAULT
             if v and v.st == "open" then
-                local paused = AZS_RUN and (AZS_RUN.ph == "paused" or AZS_RUN.ph == "choosing")
+                -- Mirror AzerothSurvivors\Vault.lua Left(): v.at and v.held use GetTime(), not pulseClock.
+                local now = GetTime()
                 local baseLeft = tonumber(v.left) or 0
-                local elapsed = paused and 0 or math.max(0, clock - (v.at or clock))
+                local elapsed = math.max(0, (v.held or now) - (v.at or now))
                 local left = math.max(0, baseLeft - elapsed)
                 local secs = math.max(.1, tonumber(v.secs) or 1)
                 vaultRow.bar:SetValue(math.max(0, math.min(1, left / secs)))

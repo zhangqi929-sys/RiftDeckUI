@@ -50,13 +50,20 @@ local function BuildSocket(parent, x, y, size, template, iconName)
         slot.hotkey:SetTextColor(.90, .94, .98, .85)
     end
     slot.rank = Text(lettering, "NumberFontNormalSmall", "gold")
+    slot.rank:SetShadowOffset(0, 0)
+    slot.rank:SetJustifyH("CENTER")
+    slot.rank:SetJustifyV("MIDDLE")
     if template then
-        local cartouche = Texture(lettering, "rank", "ARTWORK", 21, 18)
+        local rface = slot.rank:GetFont()
+        if rface then slot.rank:SetFont(rface, 15, "OUTLINE") end
+        local cartouche = Texture(lettering, "rank", "ARTWORK", 34, 32)
         cartouche:ClearAllPoints()
-        cartouche:SetPoint("CENTER", slot, "BOTTOM", 0, -1)
+        cartouche:SetPoint("CENTER", slot, "BOTTOM", 0, 3)
         slot.rank:SetPoint("CENTER", cartouche, "CENTER", 0, 0)
         slot.rankBackground = cartouche
     else
+        local rface = slot.rank:GetFont()
+        if rface then slot.rank:SetFont(rface, 13, "OUTLINE") end
         slot.rank:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT")
     end
     slot:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -111,6 +118,9 @@ function AW.CreateActionDeck()
     orb.glass:Hide()
     orb.bar = CreateFrame("StatusBar", nil, orb)
     orb.bar:SetMinMaxValues(0, 1)
+    orb.endpoint = orb.bar:CreateTexture(nil,"OVERLAY")
+    orb.endpoint:SetSize(30,30)
+    orb.endpoint:Hide()
     orb.bar:Hide()
     orb.shownShare, orb.targetShare = 0, 0
 
@@ -194,22 +204,24 @@ function AW.CreateActionDeck()
     wallet:SetPoint("CENTER", skills, "CENTER", 0, -51)
     Docked("wallet", L("Resources", "资源统计"), wallet, skills, 85, 115, 0, -51, "CENTER", "CENTER", 0)
     Texture(wallet, "wallet", "BACKGROUND", 1, 1):SetAllPoints()
-    wallet.iconSize, wallet.iconGap = 15, 3
+    wallet.iconSize, wallet.iconGap = 19, 4
     wallet.iconPath = MEDIA .. "shared\\wallet-"
 
     local function Currency(icon, name)
         local item = CreateFrame("Button", nil, wallet)
-        item:SetSize(66, 26)
+        item:SetSize(66, 33)
         item.icon = item:CreateTexture(nil, "ARTWORK")
         item.icon:SetSize(wallet.iconSize, wallet.iconSize)
         if icon then item.icon:SetTexture(wallet.iconPath .. icon .. ".blp") end
         item.separator = item:CreateTexture(nil, "ARTWORK")
-        item.separator:SetSize(1, 12)
+        item.separator:SetSize(1, 16)
         item.separator:SetPoint("LEFT", -1, 0)
         item.separator:SetTexture(1, 1, 1, .45)
         Tint(item.separator, "SetVertexColor", "edge")
         item.label = Text(item, "NumberFontNormal", "cream")
-        item.label:SetPoint("LEFT", item.icon, "RIGHT", wallet.iconGap, 0)
+        item.label:SetShadowOffset(0, 0)
+        item.label:SetJustifyV("MIDDLE")
+        item.label:SetPoint("LEFT", item.icon, "RIGHT", wallet.iconGap, -1)
         item.name = name
         item:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -321,6 +333,7 @@ function AW.CreateActionDeck()
         wallet.iconSize = layout.wallet.icon
         wallet.shownFestival, wallet.shownCrystals = nil, nil
         for _, item in ipairs(wallet.items) do
+            item:SetHeight(layout.wallet.h)
             item.icon:SetSize(wallet.iconSize, wallet.iconSize)
         end
 
@@ -340,7 +353,8 @@ function AW.CreateActionDeck()
         orb.bar:SetShown(xp.track ~= nil)
         orb.levelFlash:ClearAllPoints()
         if xp.track then
-            orb.bar:SetSize(xp.track, 9)
+            orb.bar:SetSize(xp.track, 11)
+            orb.endpoint:SetTexture(MEDIA .. theme.path .. "xp-end.blp")
             orb.bar:ClearAllPoints()
             orb.bar:SetPoint("CENTER", orb, "CENTER", xp.trackX or 0, 0)
             orb.bar:SetStatusBarTexture(MEDIA .. "shared\\xp-" .. theme.id .. "-fill.blp")
@@ -350,10 +364,12 @@ function AW.CreateActionDeck()
             orb.flashIsBar = true
         else
             local r, g, b = unpack(theme.experience)
+            orb.liquid:SetTexture(MEDIA .. theme.path .. "xp-water.blp")
+            orb.surface:SetTexture(MEDIA .. theme.path .. "xp-wave.blp")
             orb.liquid:SetWidth(xp.diameter)
             orb.liquid:ClearAllPoints()
             orb.liquid:SetPoint("BOTTOM", orb, "CENTER", 0, -xp.diameter / 2)
-            orb.liquid:SetVertexColor(r, g, b)
+            orb.liquid:SetVertexColor(1, 1, 1)
             orb.surface:SetVertexColor(.30 + .70 * r, .30 + .70 * g, .30 + .70 * b)
             orb.glass:SetSize(xp.diameter, xp.diameter)
             orb.glass:ClearAllPoints()
@@ -668,7 +684,9 @@ function AW.CreateActionDeck()
             if dash and dash:GetNumPoints() > 0 then
                 dashDock.homePoint = { dash:GetPoint(1) }
                 dashDock.origStrata = dash:GetFrameStrata()
-                dash:SetFrameStrata("HIGH")
+                dashDock.origLevel = dash:GetFrameLevel()
+                dash:SetFrameStrata("MEDIUM")
+                dash:SetFrameLevel(dashDock:GetFrameLevel() + 10)
                 DressDash(true)
                 PlaceDash()
             end
@@ -681,6 +699,7 @@ function AW.CreateActionDeck()
                 dash:SetPoint(unpack(dashDock.homePoint))
                 dashDock.homePoint = nil
                 dash:SetFrameStrata(dashDock.origStrata)
+                if dashDock.origLevel then dash:SetFrameLevel(dashDock.origLevel) end
                 DressDash(false)
             end
         end
@@ -895,6 +914,11 @@ function AW.CreateActionDeck()
         local xp = AW.currentTheme.layout.xp
         if xp.track then
             orb.bar:SetValue(share)
+            orb.endpoint:SetShown(share > 0)
+            if share > 0 then
+                orb.endpoint:ClearAllPoints()
+                orb.endpoint:SetPoint("CENTER", orb.bar, "LEFT", xp.track * share, 0)
+            end
         elseif orb.share ~= share then
             orb.share = share
             orb.liquid:SetShown(share > 0)
@@ -906,7 +930,7 @@ function AW.CreateActionDeck()
             orb.surface:SetShown(showSurface)
             if showSurface then
                 local edge = math.min(share, 1 - share)
-                local height = math.min(9, xp.diameter * edge)
+                local height = math.min(12, xp.diameter * edge)
                 local inset = edge - height / (2 * xp.diameter)
                 local chord = 2 * xp.diameter * math.sqrt(inset * (1 - inset))
                 orb.surface:SetSize(chord, height)

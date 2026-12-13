@@ -554,9 +554,9 @@ function AW.CreateSettings(ui)
     K.Fill(panel, "ARTWORK", K.line, 146, 47, 1, height - 74)
 
     -- Header branding + persistent quick actions
-    local riftMark = ui.Texture(panel, "rift-mark", "OVERLAY", 28, 28, true)
+    local riftMark = ui.Texture(panel, "rift-mark", "OVERLAY", 34, 34, true)
     riftMark:ClearAllPoints()
-    riftMark:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, -10)
+    riftMark:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, -7)
     local appTitle = K.Label(panel, L("RiftDeck UI", "裂隙 UI"), 48, 12, "GameFontHighlightLarge", K.gold)
     local verPill = CreateFrame("Frame", nil, panel)
     verPill:SetSize(48, 18)
@@ -565,7 +565,7 @@ function AW.CreateSettings(ui)
     local verText = ui.Text(verPill, "GameFontHighlightSmall", "cream", true)
     verText:SetPoint("CENTER")
     verText:SetTextColor(unpack(K.accent))
-    verText:SetText("v1.5.0")
+    verText:SetText("v1.5.1")
     K.Label(panel, L("Landscape Tactical Console", "横版战术控制台"), 176, 17, nil, K.muted)
 
     local hudBtn = K.Button(panel, "", 458, 11, 88, 25, function()
@@ -837,7 +837,7 @@ function AW.CreateSettings(ui)
     }
     K.Button(layoutPage, L("Export / Import", "导出 / 导入"), 14, 298, 112, 24, function() profileModal:OpenExport() end)
     K.Button(layoutPage, L("Reset all", "全部重置"),          132, 298, 88, 24, function() if ui.ResetAll then ui.ResetAll() end end)
-    K.Label(layoutPage, L("21:9 snaps side panels to borders.", "带鱼屏自动将侧栏贴边对齐"), 14, 328, nil, K.muted)
+    local undoPreset = K.Button(layoutPage, L("Undo preset", "撤销预设"), 14, 328, 112, 22, AW.UndoPreset)
 
     -- Right Precision Inspector (424 x 354)
     local detail = CreateFrame("Frame", nil, layoutPage)
@@ -1052,6 +1052,7 @@ function AW.CreateSettings(ui)
         for step, b in pairs(spacing) do K.Selected(b, step == state.grid) end
         local curPreset = state.preset or "default"
         for id, b in pairs(presetButtons) do K.Selected(b, id == curPreset, true) end
+        if AW.CanUndoPreset() then undoPreset:Enable() else undoPreset:Disable() end
         panel.readingGlobal = true
         local gVal = ui.GetGlobalScale and ui.GetGlobalScale() or 100
         globalSlider:SetValue(gVal); globalPct:SetText(gVal .. "%")

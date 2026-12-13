@@ -46,6 +46,7 @@ function AW.RegisterGamepad(panel, themeMenu, title, spoilsWin, profileModal, pr
     local entry = CreateFrame("Button", "RiftDeckUIGameMenuButton", GameMenuFrame, "GameMenuButtonTemplate")
     entry:SetText(title)
     entry:SetScript("OnClick", function()
+        if HideUIPanel and GameMenuFrame then HideUIPanel(GameMenuFrame) end
         themeMenu:Hide()
         panel:Show()
         panel:ShowTab("appearance")

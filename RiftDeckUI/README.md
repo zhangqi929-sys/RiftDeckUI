@@ -1,4 +1,4 @@
-# RiftDeck UI (v1.5.0)
+# RiftDeck UI (v1.5.1)
 
 RiftDeck UI is a combat HUD for **Azeroth Survivors Reborn** (WoW 3.3.5a client, `## Interface: 30300`). It supports English and Simplified Chinese (`enUS` / `zhCN`) automatically following the game's language setting.
 
@@ -17,6 +17,11 @@ Use `/riftdeck theme <id>` or open `/riftdeck` to switch between the four themes
 
 ## Highlights
 
+- **v1.5.1 Azeroth Survivors Reborn 0.8.14–0.8.17 Parity, Visual Refresh & Fixes**:
+  - **0.8.14–0.8.17 Full Compatibility**: Added `Multi-Strike` 6th Offense stat slot (`AZS_CAPS_UPDATED`) and Jade rarity color; localized compact numbers (`万`/`亿` in `zhCN`, uppercase `K/M/B/T` with rounding promotion in other locales); masked `AzerothSurvivorsSurvivorsResources` subtree to prevent phantom holiday-currency clicks; hid late-attached `AzeriteIconFrame` cast rings on normal plates; added Rift Boss (`riftBoss`) violet 3D/edge pins & boss meter tracking; integrated `AZS_GetShield(unit)` absorbs, `AZSLOGGAP` throttled-hit sampling, passive heal filtering in Dual Wings combat text, clickable minimap `AZS_ToggleRunMap()`, `AZSRunMap` strata/zero-churn suppression, `azsSmoothHealth` CVar respect, `AZSKART` / `rainbow_road` HUD auto-hide, Mythic+ affix strip (`Bolstering`/`Sanguine`/`Explosive`), rune buff tooltips, player class-color health bar (`healthClassColor`), co-op Paragon/Account ranks, `Undo preset`, and `/riftdeck bench`.
+  - **Goblin Vault Timeline Fix (`Modules/BossWatch.lua`)**: Fixed countdown freeze and pause snap-back by syncing elapsed time against `GetTime()` / `v.held` matching native `Vault.lua`.
+  - **Royal Forged Gold Shortcut Icons & State Parity (`Modules/Guides.lua`)**: Replaced all 8 top-left shortcut icons (`hero`, `friends`, `menu`, `lfg`, `afk`, ornate `rift-mark`) with `128×128` sculpted gold BLP2 textures; unified OFF-state opacity (`.92`, hover `1.0`) and enlarged icon proportions (`28×28` / `32×32`).
+  - **Redesigned Meter Skill Tooltip (Scheme A2) & HUD Art Polish**: Compact 85% single-total Hero Band + 2×2 left-rail KPI cards (`Crit`/`Max`/`Avg`/`Over`) with 1-decimal formatting; enlarged centered Wallet bar and skill rank badges; upgraded XP orb liquid/wave & bar endpoint art, pin enamel medallions, chat buttons, and Meta Spoils green upgrade halo.
 - **v1.5.0 Tactical Expansion, 0.8.13 Parity & Engine Optimization**:
   - **Landscape Hybrid Settings Console (`840×420`)**: Rebuilt `/riftdeck` into a compact widescreen 5-tab console with persistent header quick actions (`HUD On/Off`, `Preview All`, `Unlock Frames`), gamepad navigation (`AZS_PAD`), and `Esc` support for modals and preview controls.
   - **Upgraded Edit Mode & Full-State Preview**: Movable floating Lock Dock (`Lock Frames`, `Preview All`, `Snap`) parked clear of boss bars, translucent cyan frame outlines with auto-flipping name pills, suppressed orphan movers for disabled modules, combat-safe drag guards, and one-click full-state preview.

@@ -35,6 +35,11 @@ function AW.CreateStatusAuras(ui, skills, target, tracker)
     local debuffs = Group("debuffs", L("Target debuffs", "目标减益栏"), width, size, "BOTTOMLEFT", -8, 6, target, "TOPLEFT")
     local hexes = Group("hexes", L("Chest curses", "宝箱诅咒"), 180, 42, "TOPRIGHT", -10, -1, tracker, "TOPLEFT")
 
+    local RUNE_TIPS = {
+        [23451] = { "Movement speed increased by %d%%.", 60 },
+        [23505] = { "Damage increased by %d%%.", 50 },
+    }
+
     local function BuffSpellDetail(spell)
         if not spell then return nil end
         if AZS_SPELLS and AZS_SPELLTIPS then
@@ -44,6 +49,10 @@ function AW.CreateStatusAuras(ui, skills, target, tracker)
                     return AZS_SPELLTIPS[s.key]
                 end
             end
+        end
+        local rune = RUNE_TIPS[spell]
+        if rune then
+            return string.format((AZS_L and AZS_L[rune[1]]) or rune[1], rune[2])
         end
         local races = AZS_GEN and AZS_GEN.races
         if races then

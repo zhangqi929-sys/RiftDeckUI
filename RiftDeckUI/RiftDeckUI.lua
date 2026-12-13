@@ -14,7 +14,6 @@ local OPTIONAL_PARTS = {
 local REPLACED_FRAMES = {
     "AzerothSurvivorsUnitFramePlayer", "AzerothSurvivorsUnitFrameTarget",
     "PlayerFrame", "TargetFrame",
-    "AzerothSurvivorsSurvivorsResources",
     "AzerothSurvivorsSurvivorsPower", "AzerothSurvivorsUnitFramePlayerClassPower",
     "AZSHudFrame", "AZSSpellBar", "AZSGearRow",
     "MainMenuBar", "MultiBarBottomLeft", "MultiBarBottomRight",
@@ -234,11 +233,22 @@ local function RefreshMapZone()
     end
     mapZone:SetShown(lastMapZone ~= nil and lastMapZone ~= "")
 end
+mapZone:RegisterForClicks("LeftButtonUp")
+mapZone:SetScript("OnClick", function()
+    if AZS_ToggleRunMap then
+        AZS_ToggleRunMap()
+    elseif ToggleWorldMap then
+        ToggleWorldMap()
+    end
+end)
 mapZone:SetScript("OnEnter", function(self)
     if not lastMapZone or lastMapZone == "" then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:ClearLines()
     GameTooltip:AddLine(lastMapZone, unpack(AW.currentTheme.gold))
+    if AZS_ToggleRunMap then
+        GameTooltip:AddLine(L("Click to toggle map (M)", "点击开关局内大地图 (M)"), .72, .84, .96)
+    end
     GameTooltip:Show()
 end)
 mapZone:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -361,6 +371,7 @@ local function MaskNative()
     if pf and pf.Auras then MaskTree(pf.Auras) end
     local tf = _G.AzerothSurvivorsUnitFrameTarget
     if tf and tf.Auras then MaskTree(tf.Auras) end
+    MaskTree(_G.AzerothSurvivorsSurvivorsResources)
     MaskTree(_G.AzerothSurvivorsSurvivorsBossBar)
     MaskTree(_G.AzerothSurvivorsMinimapStatusButton)
     MaskTree(_G.AZSMapClock)
@@ -612,6 +623,20 @@ if AZS_SetEditorHud then
     end)
 end
 
+local kartActive = false
+if AZS and AZS.On then
+    AZS.On("AZSKART", function()
+        kartActive = true
+        if Refresh then Refresh() end
+    end)
+    AZS.On("AZSZONE", function()
+        if kartActive then
+            kartActive = false
+            if Refresh then Refresh() end
+        end
+    end)
+end
+
 Refresh = function()
     local settings = AW.settings
     if not settings then return end
@@ -623,7 +648,8 @@ Refresh = function()
     local live = (not bossWipe) and (phase == "ready" or phase == "playing" or phase == "choosing" or phase == "paused")
     local mapEditing = editorHudHidden or (_G.AZSMapEditorSidebar and _G.AZSMapEditorSidebar:IsShown())
     local liveWatch = AZS_WATCH and AZS_WATCH.active == true
-    local wanted = settings.enabled == true and (not mapEditing) and (not liveWatch) and (
+    local kartLive = kartActive or (AZS_ZONE and AZS_ZONE.zone == "rainbow_road")
+    local wanted = settings.enabled == true and (not mapEditing) and (not liveWatch) and (not kartLive) and (
         ((live or parkourLive) and not (AZS_ZONE and tonumber(AZS_ZONE.hub) == 1) and not (AZS_IsEditing and AZS_IsEditing()))
         or (AW.previewAll == true)
     )
@@ -873,9 +899,9 @@ watcher:SetScript("OnEvent", function(_, event, name)
             end
         end
         if missingV150 and DEFAULT_CHAT_FRAME then
-            DEFAULT_CHAT_FRAME:AddMessage("|cffffd166[RiftDeck UI v1.5.0]|r " ..
-                L("New v1.5.0 files require a full WoW client restart (not /reload) to load 3D Pins, Combat Text & Spoils Vault.",
-                  "检测到新增的 v1.5.0 模块尚未加载，请完全退出并重启魔兽客户端（/reload 无法加载新增 .toc 文件）。"))
+            DEFAULT_CHAT_FRAME:AddMessage("|cffffd166[RiftDeck UI v1.5.1]|r " ..
+                L("New RiftDeck UI files require a full WoW client restart (not /reload) to load 3D Pins, Combat Text & Spoils Vault.",
+                  "检测到新增的插件模块尚未加载，请完全退出并重启魔兽客户端（/reload 无法加载新增 .toc 文件）。"))
         end
         SelectTheme(AW.themes[settings.theme] and settings.theme or AW.themeAliases[settings.theme] or "brass")
         SelectBarStyle(settings.barStyle)
@@ -919,6 +945,7 @@ watcher:SetScript("OnEvent", function(_, event, name)
         ApplySize(modules.settings, Size(modules.settings, settings.sizes.settings))
         AW.RegisterGamepad(AW.settingsPanel, guides.themeMenu, L("RiftDeck UI", "裂隙 UI"), spoils.window, AW.settingsPanel.profileModal, AW.EDIT.previewBar)
     elseif event == "PLAYER_LEAVING_WORLD" then
+        kartActive = false
         units.resetOnLeave()
         AW.SetPreviewAll(false)
         if AW.active then Switch(false) end
@@ -974,7 +1001,9 @@ SLASH_RIFTDECKUI1 = "/riftdeck"
 SlashCmdList.RIFTDECKUI = function(message)
     if not AW.settings then return end
     local action, argument = string.match(string.lower(message or ""), "^%s*(%w*)%s*(%w*)")
-    if action == "off" or action == "on" then
+    if action == "bench" then
+        if AW.Benchmark then AW.Benchmark() end
+    elseif action == "off" or action == "on" then
         SetEnabled(action == "on")
     elseif action == "reset" then
         AW.settings.positions = {}

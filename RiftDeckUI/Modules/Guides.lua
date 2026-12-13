@@ -23,7 +23,7 @@ end
 AW.ScreenBearing = ScreenBearing
 
 function AW.CreateGuides()
-    local shortcuts = Group("shortcuts", L("Shortcuts", "快捷菜单"), 224, 34, "BOTTOMLEFT", 18, 20)
+    local shortcuts = Group("shortcuts", L("Shortcuts", "快捷菜单"), 256, 46, "BOTTOMLEFT", 18, 20)
     Texture(shortcuts, "slate-dock", "BACKGROUND", 1, 1):SetAllPoints()
     local shortcutButtons = {
         { native = "AZSCharacterButton", art = "hero" },
@@ -32,11 +32,10 @@ function AW.CreateGuides()
     }
     for i, entry in ipairs(shortcutButtons) do
         local tile = CreateFrame("Frame", nil, shortcuts)
-        tile:SetSize(34, 34)
-        tile:SetPoint("CENTER", shortcuts, "CENTER", (i - 3.5) * 36, 0)
-        local glyph = Picture(tile, MEDIA .. "shared\\shortcut-" .. entry.art .. ".blp", "ARTWORK", 22, 22)
+        tile:SetSize(36, 36)
+        tile:SetPoint("CENTER", shortcuts, "CENTER", (i - 3.5) * 38, 0)
+        local glyph = Picture(tile, MEDIA .. "shared\\shortcut-" .. entry.art .. ".blp", "ARTWORK", 28, 28)
         glyph:SetPoint("CENTER")
-        Tint(glyph, "SetVertexColor", "gold")
         entry.tile, entry.glyph = tile, glyph
         if entry.art == "friends" then
             entry.count = Text(tile, "NumberFontNormalSmall")
@@ -46,45 +45,82 @@ function AW.CreateGuides()
     end
 
     local launcher = CreateFrame("Button", nil, shortcuts)
-    launcher:SetSize(34, 34)
+    launcher:SetSize(36, 36)
     launcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    Docked("launcher", L("Settings icon", "插件设置徽记"), launcher, shortcuts, 75, 130, 90, 0, "BOTTOMRIGHT", "TOPRIGHT", 5)
-    launcher.mark = Texture(launcher, "rift-mark", "ARTWORK", 26, 26, true)
-    launcher.mark:SetAlpha(.86)
+    Docked("launcher", L("Settings icon", "插件设置徽记"), launcher, shortcuts, 75, 130, 95, 0, "BOTTOMRIGHT", "TOPRIGHT", 5)
+    launcher.glow = Picture(launcher, MEDIA .. "shared\\dash-spark.blp", "BACKGROUND", 38, 38)
+    launcher.glow:SetPoint("CENTER")
+    launcher.glow:SetBlendMode("ADD")
+    launcher.glow:SetVertexColor(1, .84, .42, .42)
+    launcher.glow:Hide()
+    launcher.mark = Texture(launcher, "rift-mark", "ARTWORK", 32, 32, true)
+    launcher.mark:SetAlpha(.94)
     do
         local divider = launcher:CreateTexture(nil, "BACKGROUND")
-        divider:SetSize(1, 21)
+        divider:SetSize(1, 24)
         divider:SetPoint("LEFT", 0, 0)
         divider:SetTexture(.55, .67, .77, .32)
     end
     launcher:SetScript("OnEnter", function(self)
         self.mark:SetAlpha(1)
+        self.glow:Show()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine(L("RiftDeck UI", "裂隙 UI"), unpack(AW.currentTheme.gold))
         GameTooltip:AddLine(L("Left-click: settings    Right-click: themes", "左键：插件设置    右键：切换主题"))
         GameTooltip:Show()
     end)
     launcher:SetScript("OnLeave", function(self)
-        self.mark:SetAlpha(.86)
+        self.mark:SetAlpha(.94)
+        self.glow:Hide()
         GameTooltip:Hide()
     end)
 
+    local AFK_OFF_TEX = MEDIA .. "shared\\shortcut-afk.blp"
+    local AFK_ON_TEX = MEDIA .. "shared\\shortcut-afk-on.blp"
     local afk = CreateFrame("Button", nil, shortcuts)
-    afk:SetSize(34, 34)
+    afk:SetSize(36, 36)
     afk:SetPoint("RIGHT", launcher, "LEFT", -2, 0)
     afk:RegisterForClicks("LeftButtonUp")
-    afk.glyph = Texture(afk, "shortcut-afk", "ARTWORK", 22, 22, true)
+    afk.glow = Picture(afk, MEDIA .. "shared\\dash-spark.blp", "BACKGROUND", 38, 38)
+    afk.glow:SetPoint("CENTER")
+    afk.glow:SetBlendMode("ADD")
+    afk.glow:Hide()
+    afk.glyph = Picture(afk, AFK_OFF_TEX, "ARTWORK", 28, 28)
+    afk.glyph:SetPoint("CENTER")
+    afk.lastTex = AFK_OFF_TEX
+    afk.pip = afk:CreateTexture(nil, "OVERLAY")
+    afk.pip:SetSize(14, 2)
+    afk.pip:SetPoint("BOTTOM", afk, "BOTTOM", 0, 2)
+    afk.pip:SetTexture("Interface\\Buttons\\WHITE8X8")
+    afk.pip:Hide()
     function afk:Refresh()
         local store = AZS_Setting("storeLevels")
         local skip = AZS_Setting("autoSkipJewels")
-        if store and skip then
-            self.glyph:SetVertexColor(.48, .96, .68)
-        elseif store or skip then
-            self.glyph:SetVertexColor(1, .78, .38)
-        else
-            self.glyph:SetVertexColor(.78, .84, .89)
+        local tex = (store or skip) and AFK_ON_TEX or AFK_OFF_TEX
+        if self.lastTex ~= tex then
+            self.lastTex = tex
+            self.glyph:SetTexture(tex)
         end
-        self.glyph:SetAlpha((store or skip or self:IsMouseOver()) and 1 or .72)
+        if store and skip then
+            self.glyph:SetVertexColor(1, 1, 1)
+            self.glyph:SetAlpha(1)
+            self.glow:SetVertexColor(.26, .95, .58, .52)
+            self.glow:Show()
+            self.pip:SetVertexColor(.30, .96, .62, .95)
+            self.pip:Show()
+        elseif store or skip then
+            self.glyph:SetVertexColor(1, .82, .38)
+            self.glyph:SetAlpha(1)
+            self.glow:SetVertexColor(1, .74, .26, .44)
+            self.glow:Show()
+            self.pip:SetVertexColor(1, .78, .32, .95)
+            self.pip:Show()
+        else
+            self.glyph:SetVertexColor(1, 1, 1)
+            self.glyph:SetAlpha(self:IsMouseOver() and 1 or .92)
+            self.glow:Hide()
+            self.pip:Hide()
+        end
     end
     function afk:ShowTip()
         local function Status(key)
@@ -95,6 +131,9 @@ function AW.CreateGuides()
         GameTooltip:AddLine(L("Click to toggle both game options together.", "点击同时切换下列两个游戏设置。"), 1, 1, 1, true)
         GameTooltip:AddDoubleLine(L("Store Level-Ups", "储存升级"), Status("storeLevels"))
         GameTooltip:AddDoubleLine(L("Auto-Skip Jewelry Upgrades", "自动跳过首饰强化"), Status("autoSkipJewels"))
+        if AZS_Setting("autoSkipJewelsOffEachRun") then
+            GameTooltip:AddDoubleLine(L("Turn Auto-Skip Off Each Run", "每局关闭自动跳过"), L("On", "开"), 1, .82, .42, 1, .82, .42)
+        end
         GameTooltip:Show()
     end
     afk:SetScript("OnClick", function(self)
@@ -108,21 +147,24 @@ function AW.CreateGuides()
     afk:SetScript("OnEnter", function(self) self:ShowTip(); self:Refresh() end)
     afk:SetScript("OnLeave", function(self) GameTooltip:Hide(); self:Refresh() end)
 
+    local LFG_OFF_TEX = MEDIA .. "shared\\shortcut-lfg-off.blp"
+    local LFG_ON_TEX = MEDIA .. "shared\\shortcut-lfg-on.blp"
     local openRun = CreateFrame("Button", nil, shortcuts)
-    openRun:SetSize(34, 34)
+    openRun:SetSize(36, 36)
     openRun:SetPoint("RIGHT", afk, "LEFT", -2, 0)
     openRun:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    local hasEyeArt = IsAddOnLoaded and IsAddOnLoaded("AzerothSurvivorsUI")
-    openRun.hasEyeArt = hasEyeArt
-    openRun.glyph = openRun:CreateTexture(nil, "ARTWORK")
-    openRun.glyph:SetSize(22, 22)
+    openRun.glow = Picture(openRun, MEDIA .. "shared\\dash-spark.blp", "BACKGROUND", 38, 38)
+    openRun.glow:SetPoint("CENTER")
+    openRun.glow:SetBlendMode("ADD")
+    openRun.glow:Hide()
+    openRun.glyph = Picture(openRun, LFG_OFF_TEX, "ARTWORK", 28, 28)
     openRun.glyph:SetPoint("CENTER")
-    if hasEyeArt then
-        openRun.glyph:SetTexture("Interface\\AddOns\\AzerothSurvivorsUI\\Assets\\group-finder-eye-blue")
-    else
-        openRun.glyph:SetTexture("Interface\\LFGFrame\\LFG-Eye")
-        openRun.glyph:SetTexCoord(0, 0.125, 0, 0.25)
-    end
+    openRun.lastTex = LFG_OFF_TEX
+    openRun.pip = openRun:CreateTexture(nil, "OVERLAY")
+    openRun.pip:SetSize(14, 2)
+    openRun.pip:SetPoint("BOTTOM", openRun, "BOTTOM", 0, 2)
+    openRun.pip:SetTexture("Interface\\Buttons\\WHITE8X8")
+    openRun.pip:Hide()
     openRun.warn = Text(openRun, "NumberFontNormalSmall")
     openRun.warn:SetPoint("BOTTOMRIGHT", -2, 1)
     openRun.warn:SetTextColor(1, .65, .28)
@@ -166,28 +208,39 @@ function AW.CreateGuides()
         self.isGuest, self.isOpen, self.isAway = isGuest, isOpen, isAway
         self.awayLeft = isAway and math.max(0, math.floor(120 - idle)) or 0
 
-        if self.glyph.SetDesaturated then
-            self.glyph:SetDesaturated(not isOpen)
+        local tex = isOpen and LFG_ON_TEX or LFG_OFF_TEX
+        if self.lastTex ~= tex then
+            self.lastTex = tex
+            self.glyph:SetTexture(tex)
         end
         if isAway then
-            self.glyph:SetVertexColor(1, .62, .25)
+            self.glyph:SetVertexColor(1, .64, .26)
             self.glyph:SetAlpha(1)
+            self.glow:SetVertexColor(1, .56, .20, .54)
+            self.glow:SetAlpha(1)
+            self.glow:Show()
+            self.pip:SetVertexColor(1, .62, .24, .95)
+            self.pip:Show()
             self.warn:SetText(tostring(self.awayLeft))
             self.warn:Show()
         elseif isOpen then
-            if self.hasEyeArt then
-                self.glyph:SetVertexColor(1, 1, 1)
-            else
-                self.glyph:SetVertexColor(.45, .82, 1)
-            end
+            self.glyph:SetVertexColor(1, 1, 1)
+            self.glow:SetVertexColor(.28, .86, 1, 1)
+            self.glow:Show()
+            self.pip:SetVertexColor(.34, .88, 1, .95)
+            self.pip:Show()
             self.warn:Hide()
         elseif isGuest then
-            self.glyph:SetVertexColor(.62, .68, .74)
-            self.glyph:SetAlpha(self:IsMouseOver() and .72 or .42)
+            self.glyph:SetVertexColor(.78, .82, .86)
+            self.glyph:SetAlpha(self:IsMouseOver() and .72 or .46)
+            self.glow:Hide()
+            self.pip:Hide()
             self.warn:Hide()
         else
-            self.glyph:SetVertexColor(.76, .82, .88)
-            self.glyph:SetAlpha(self:IsMouseOver() and 1 or .72)
+            self.glyph:SetVertexColor(1, 1, 1)
+            self.glyph:SetAlpha(self:IsMouseOver() and 1 or .92)
+            self.glow:Hide()
+            self.pip:Hide()
             self.warn:Hide()
         end
 
@@ -315,7 +368,7 @@ function AW.CreateGuides()
                     button:SetPoint("CENTER", entry.tile, "CENTER")
                 end
                 entry.tile:SetShown(button:IsShown())
-                entry.glyph:SetAlpha(button:IsMouseOver() and 1 or .80)
+                entry.glyph:SetAlpha(button:IsMouseOver() and 1 or .92)
                 if entry.count and button.count then entry.count:SetText(button.count:GetText()) end
                 if entry.art == "menu" and menu then
                     if menu:IsShown() and not (AW.GamepadActive() or button:IsMouseOver() or menu:IsMouseOver()) then
@@ -376,7 +429,9 @@ function AW.CreateGuides()
 
     local function Animate()
         if openRun.isOpen and not openRun.isAway then
-            openRun.glyph:SetAlpha(.58 + .42 * math.abs(math.sin(GetTime() * 2.4)))
+            local pulse = math.abs(math.sin(GetTime() * 2.4))
+            openRun.glyph:SetAlpha(.86 + .14 * pulse)
+            openRun.glow:SetAlpha(.30 + .34 * pulse)
         end
     end
 
@@ -405,8 +460,8 @@ local function BuildBannerPanel()
     local FADE_IN, HOLD_END, TOTAL_TIME = .18, 5.18, 5.68
 
     local anchor = Group("banner", L("Boss banner", "首领横幅"), BAR_W, BAR_H1, "TOP", 0, -110)
-    anchor:SetFrameStrata("HIGH")
-    anchor:SetFrameLevel(40)
+    anchor:SetFrameStrata("MEDIUM")
+    anchor:SetFrameLevel(84)
 
     local function CreateBannerBar()
         local f = CreateFrame("Frame", nil, anchor)
@@ -545,7 +600,7 @@ local function BuildBannerPanel()
             local bar = shown[i]
             bar.slot = i
             bar.goalY = -(i - 1) * ROW_STEP
-            bar.frame:SetFrameLevel(43 - i)
+            bar.frame:SetFrameLevel(86 - i)
             ApplyBarVisuals(bar)
         end
     end
@@ -671,7 +726,7 @@ local function BuildBannerPanel()
                 ApplyBarVisuals(bar1)
                 bar1.frame:ClearAllPoints()
                 bar1.frame:SetPoint("TOP", anchor, "TOP", 0, 0)
-                bar1.frame:SetFrameLevel(42)
+                bar1.frame:SetFrameLevel(85)
                 bar1.frame:SetAlpha(1)
                 bar1.frame:Show()
 
@@ -680,7 +735,7 @@ local function BuildBannerPanel()
                 ApplyBarVisuals(bar2)
                 bar2.frame:ClearAllPoints()
                 bar2.frame:SetPoint("TOP", anchor, "TOP", 0, -ROW_STEP)
-                bar2.frame:SetFrameLevel(41)
+                bar2.frame:SetFrameLevel(84)
                 bar2.frame:SetAlpha(1)
                 bar2.frame:Show()
             end
@@ -705,8 +760,8 @@ end
 
 local function BuildLootToasts()
     local anchor = Group("loot", L("Loot toasts", "掉装弹窗"), 312, 66, "TOPRIGHT", -18, -280)
-    anchor:SetFrameStrata("HIGH")
-    anchor:SetFrameLevel(42)
+    anchor:SetFrameStrata("MEDIUM")
+    anchor:SetFrameLevel(86)
 
     local CARD_W, CARD_H, GAP, MAX_CARDS = 312, 64, 6, 4
     local cards, shown, pool = {}, {}, {}

@@ -10,7 +10,7 @@ local Group = AW.Group
 --   3. New achievements unlocked this run (AZSACHV)
 --   4. Victory Reward Chests (AZSEND.rewardchests / opened)
 
--- Matches official AzerothSurvivors AZS_GEN.itemRarities (0..4) + AZS_GEAR_RARITY (5=PvP..8=Elementium) + Set (#00e0b0)
+-- Matches official AzerothSurvivors AZS_GEN.itemRarities (0..4) + AZS_GEAR_RARITY (5=PvP..9=Jade) + Set (#00e0b0)
 local FALLBACK_RARITY = {
     [0] = { 1.00, 1.00, 1.00 }, -- Common
     [1] = { .12,  1.00, .00  }, -- Uncommon
@@ -21,6 +21,7 @@ local FALLBACK_RARITY = {
     [6] = { 1.00, .31,  .85  }, -- Exotic
     [7] = { .23,  .91,  1.00 }, -- Mythic
     [8] = { .85,  .53,  .30  }, -- Elementium
+    [9] = { .25,  .78,  .60  }, -- Jade
 }
 
 local SLOT_NAMES_ZH = {
@@ -99,6 +100,7 @@ local STAT_NAME_ZH = {
     ["xp"] = "经验获取", ["xp gain"] = "经验获取", ["experience"] = "经验获取", ["experience gain"] = "经验获取",
     ["luck"] = "幸运", ["echo"] = "回响几率", ["echo chance"] = "回响几率",
     ["double strike"] = "双重打击", ["double strike chance"] = "双重打击",
+    ["multi-strike"] = "多重打击", ["multi strike"] = "多重打击", ["multistrike"] = "多重打击",
     ["targets"] = "额外目标", ["target"] = "额外目标", ["extra targets"] = "额外目标",
     ["duration"] = "持续时间", ["dot"] = "持续伤害", ["dot speed"] = "持续伤害", ["damage over time"] = "持续伤害",
     ["buff strength"] = "增益强度", ["buff power"] = "增益强度",
@@ -373,6 +375,7 @@ local function CreateItemTooltip()
     verdictCard:Hide()
 
     local greaterList, normalList, powerList = {}, {}, {}
+    local comparison = Text(tip, "GameFontHighlightSmall", "cream", true)
 
     local function Show(owner, it)
         if not owner or not it then tip:Hide(); return end
@@ -538,9 +541,21 @@ local function CreateItemTooltip()
         end
 
         -- Block 5: Bottom Verdict Strip
+        comparison:Hide()
+        if it.power and it.wornpower and not it.unusable then
+            local diff = it.power - it.wornpower
+            comparison:ClearAllPoints()
+            comparison:SetPoint("TOPLEFT", tip, "TOPLEFT", PAD, y)
+            comparison:SetFormattedText(L("Power %.1f  /  Worn %.1f  (%+.1f)", "强度 %.1f  /  穿戴 %.1f  (%+.1f)"), it.power, it.wornpower, diff)
+            if diff > 0 then comparison:SetTextColor(.47, 1, .66)
+            elseif diff < 0 then comparison:SetTextColor(1, .58, .51)
+            else comparison:SetTextColor(.85,.86,.88) end
+            comparison:Show()
+            y = y - 21
+        end
         if it.up or it.unusable or it.unpicked or it.isNew then
             local secText, secR, secG, secB
-            if it.up then
+            if it.up and not it.unusable then
                 vBg:SetTexture(.14, .64, .36, .20)
                 vBar:SetTexture(.26, .92, .52, 1)
                 vText:SetTextColor(.42, .97, .62)
@@ -714,7 +729,14 @@ function AW.CreateMetaSpoils()
 
     local shell = win:CreateTexture(nil, "BACKGROUND")
     shell:SetAllPoints()
-    shell:SetTexture(MEDIA .. "shared\\spoils-rift-frame.blp")
+    local shellTheme
+    local function StyleShell()
+        local t = AW.currentTheme
+        if shellTheme == t then return end
+        shellTheme = t
+        shell:SetTexture(MEDIA .. t.path .. "spoils.blp")
+    end
+    StyleShell()
 
     local hdTitle = Text(win, "GameFontHighlight", "gold", true)
     hdTitle:SetPoint("CENTER", win, "TOP", 0, -28)
@@ -739,10 +761,11 @@ function AW.CreateMetaSpoils()
     -- The painted toolbar runs from y=95 to 127 on the 512px shell.
     local filterGroup = CreateFrame("Frame", nil, win)
     filterGroup:SetPoint("TOPLEFT", win, "TOPLEFT", 17, -48)
-    filterGroup:SetSize(118, 15)
+    filterGroup:SetSize(154, 15)
     local filterSpecs = {
-        { id = "all", label = L("All", "全部"), w = 44, x = 2 },
-        { id = "up",  label = L("Upgrades", "仅看提升"), w = 68, x = 48 },
+        { id = "all", label = L("All", "全部"), w = 34, x = 1 },
+        { id = "up", label = L("Upgrades", "仅看提升"), w = 66, x = 36 },
+        { id = "set", label = L("Set", "套装"), w = 36, x = 103 },
     }
     for _, sp in ipairs(filterSpecs) do
         local fb = CreateFrame("Button", nil, filterGroup)
@@ -851,11 +874,25 @@ function AW.CreateMetaSpoils()
         tile.hl:SetAllPoints(tile)
         tile.hl:SetTexture(.82, .90, 1, .18)
 
-        tile.up = tile:CreateTexture(nil, "OVERLAY")
-        tile.up:SetSize(11, 14)
+        tile.up = CreateFrame("Frame", nil, tile)
+        tile.up:SetSize(11, 13)
         tile.up:SetPoint("TOPRIGHT", -1.5, -1.5)
-        tile.up:SetTexture(MEDIA .. "shared\\spoils-upgrade.blp")
-        tile.up:SetTexCoord(0, 1, .08, .94)
+        tile.up:SetFrameLevel(tile:GetFrameLevel() + 2)
+        local upGlow = tile.up:CreateTexture(nil, "BACKGROUND")
+        upGlow:SetSize(22, 24)
+        upGlow:SetPoint("CENTER", tile.up, "CENTER", 0, 0)
+        upGlow:SetTexture(MEDIA .. "shared\\dash-spark.blp")
+        upGlow:SetVertexColor(0, 0, 0, .85)
+        local upCore = tile.up:CreateTexture(nil, "BORDER")
+        upCore:SetSize(16, 18)
+        upCore:SetPoint("CENTER", tile.up, "CENTER", 0, 0)
+        upCore:SetTexture(MEDIA .. "shared\\dash-spark.blp")
+        upCore:SetVertexColor(0, 0, 0, .80)
+        local upIcon = tile.up:CreateTexture(nil, "OVERLAY")
+        upIcon:SetSize(9, 11)
+        upIcon:SetPoint("CENTER", tile.up, "CENTER", 0, 0)
+        upIcon:SetTexture(MEDIA .. "shared\\spoils-upgrade.blp")
+        upIcon:SetTexCoord(0, 1, .08, .94)
         tile.up:Hide()
 
         tile.newTag = Text(tile, "GameFontHighlightSmall", "cream", true)
@@ -988,8 +1025,9 @@ function AW.CreateMetaSpoils()
 
     local function MergeDrop(dst, src)
         if src.isNew then dst.isNew = true end
-        if src.up then dst.up = true end
         if src.unusable ~= nil then dst.unusable = src.unusable end
+        if dst.unusable then dst.up = false
+        elseif src.up ~= nil then dst.up = src.up end
         if src.unpicked == false then dst.unpicked = false end
         if IsSetVal(src.set) then dst.set = src.set end
         if src.implicit and src.implicit ~= "" then dst.implicit = src.implicit end
@@ -1006,7 +1044,10 @@ function AW.CreateMetaSpoils()
 
     local function MatchesDrop(d, item, detail)
         if d.name ~= item.name or d.rarity ~= tonumber(item.rarity) then return false end
+        if d.icon and d.icon ~= "" and item.icon and item.icon ~= "" and d.icon ~= item.icon then return false end
         if not detail then return true end
+        if detail.power and d.power and tonumber(detail.power) ~= d.power then return false end
+        if IsSetVal(detail.set) and IsSetVal(d.set) and d.set ~= detail.set then return false end
         local level = tonumber(detail.ilvl) or 0
         if level > 0 and d.ilvl > 0 and d.ilvl ~= level then return false end
         if detail.stats and detail.stats ~= "" and d.stats and d.stats ~= "" and d.stats ~= detail.stats then return false end
@@ -1018,7 +1059,13 @@ function AW.CreateMetaSpoils()
         -- an earlier name-only row cannot take another copy's roll or overwrite its pickup.
         wipe(drops)
         for i, d in ipairs(pickups) do drops[i] = d end
-        local used = {}
+        local used, index = {}, {}
+        for _, bag in ipairs(groundBags) do drops[#drops+1] = bag end
+        for i, d in ipairs(drops) do
+            local bucket = index[d.name]
+            if not bucket then bucket = {}; index[d.name] = bucket end
+            bucket[#bucket+1] = i
+        end
         for pass = 1, 2 do
             for _, item in ipairs(endLoot or {}) do
                 if item.name and ((item.detail ~= nil) == (pass == 1)) then
@@ -1029,7 +1076,10 @@ function AW.CreateMetaSpoils()
                     local wornPwr = tonumber(det.wornpower)
                     local unusable
                     if det.use ~= nil then unusable = tonumber(det.use) == 0 end
-                    local isUp = (not unusable) and pwr ~= nil and (wornPwr == nil or pwr > wornPwr)
+                    local isUp
+                    if unusable then isUp = false
+                    elseif pwr and wornPwr then isUp = pwr > wornPwr
+                    elseif det.up ~= nil then isUp = tonumber(det.up) == 1 end
                     local entry = {
                         name = item.name,
                         rarity = rar,
@@ -1042,19 +1092,22 @@ function AW.CreateMetaSpoils()
                         set = det.set,
                         power = pwr,
                         wornpower = wornPwr,
-                        up = isUp or nil,
+                        up = isUp,
                         isNew = true,
                         unusable = unusable,
                         unpicked = false,
                     }
                     local match
-                    for i, d in ipairs(pickups) do
-                        if not used[i] and MatchesDrop(d, item, item.detail) then match = i; break end
+                    local bucket = index[item.name]
+                    if bucket then
+                        for _, i in ipairs(bucket) do
+                            if not used[i] and MatchesDrop(drops[i], item, item.detail) then match = i; break end
+                        end
                     end
                     if match then
                         used[match] = true
                         local merged = {}
-                        for k, v in pairs(pickups[match]) do merged[k] = v end
+                        for k, v in pairs(drops[match]) do merged[k] = v end
                         MergeDrop(merged, entry)
                         drops[match] = merged
                     else
@@ -1069,6 +1122,7 @@ function AW.CreateMetaSpoils()
         if AW.previewAll and #drops == 0 and #groundBags == 0 then
             return PREVIEW_DROPS, "hallows_end", 38, 15, 15, PREVIEW_ACHVS
         end
+        if endLoot then return drops, holidayKey, holidayCount, chestMask, openedMask, achievements end
         wipe(combinedDrops)
         for i = 1, #drops do combinedDrops[#combinedDrops + 1] = drops[i] end
         for i = 1, #groundBags do combinedDrops[#combinedDrops + 1] = groundBags[i] end
@@ -1086,6 +1140,8 @@ function AW.CreateMetaSpoils()
         for id, fb in pairs(filterBtns) do
             local sel = (id == filterMode)
             fb.fill:SetShown(sel)
+            local c = AW.currentTheme.charge
+            fb.fill:SetTexture(c[1]*.32,c[2]*.32,c[3]*.32,.97)
             fb.lbl:SetTextColor(sel and 1 or .84, sel and .90 or .78, sel and .69 or .69)
         end
 
@@ -1093,14 +1149,13 @@ function AW.CreateMetaSpoils()
         local filtered = filteredScratch
         for i = #curDrops, 1, -1 do
             local d = curDrops[i]
-            local keep = (filterMode == "all") or (filterMode == "up" and d.up == true)
+            local keep = filterMode == "all" or (filterMode == "up" and d.up and not d.unusable)
+                or (filterMode == "set" and IsSetVal(d.set))
             if keep then filtered[#filtered + 1] = d end
         end
 
-        if #filtered == 0 then
-            emptyHint:SetText((filterMode == "up" and #curDrops > 0)
-                and L("No upgrade spoils yet", "暂无提升类战利品")
-                or L("No spoils recorded this run", "本场暂未获得战利品"))
+        if #filtered == 0 and filterMode ~= "all" and #curDrops > 0 then
+            emptyHint:SetText(filterMode == "set" and L("No set items yet", "暂无套装") or L("No upgrade spoils yet", "暂无提升类战利品"))
             emptyLayer:Show()
         else
             emptyLayer:Hide()
@@ -1129,7 +1184,7 @@ function AW.CreateMetaSpoils()
                 tile.bg:SetTexture(r * .16, g * .14, b * .18, .92)
                 tile.icon:SetTexture(IconPath(it.icon))
                 tile.icon:Show()
-                tile.up:SetShown(it.up == true)
+                tile.up:SetShown(it.up == true and not it.unusable)
                 tile.newTag:SetShown(it.isNew == true)
                 local st = tonumber(it.stars) or 0
                 if st > 0 then
@@ -1277,7 +1332,8 @@ function AW.CreateMetaSpoils()
                 stats = f.stats,
                 stars = tonumber(f.stars) or 0,
                 set = f.set,
-                up = tonumber(f.up) == 1,
+                up = tonumber(f.up) == 1 and tonumber(f.use) ~= 0,
+                power = tonumber(f.power), wornpower = tonumber(f.wornpower),
                 unusable = f.use ~= nil and tonumber(f.use) == 0,
                 unpicked = false,
             }
@@ -1301,12 +1357,14 @@ function AW.CreateMetaSpoils()
                         stats = b.stats,
                         stars = tonumber(b.stars) or 0,
                         set = b.set,
-                        up = tostring(b.up) == "1",
+                        up = tostring(b.up) == "1" and tonumber(b.use) ~= 0,
+                        power = tonumber(b.power), wornpower = tonumber(b.wornpower),
                         unusable = b.use ~= nil and tostring(b.use) == "0",
                         unpicked = true,
                     }
                 end
             end
+            if endLoot then SyncEndLoot() end
             RefreshVault()
         end)
         AZS.On("AZSENDLOOT", function()
@@ -1344,14 +1402,17 @@ function AW.CreateMetaSpoils()
 
     local function Update(delta)
         local s = AW.settings
+        local victoryHolding = AZS_VICTORY and AZS_VICTORY.Holding and AZS_VICTORY.Holding()
         local endFresh = AZS_END and AZS_END.result and AZS_RUN and (AZS_RUN.ph == "victory" or AZS_RUN.ph == "dead")
-            and not (AZS_ZONE and tonumber(AZS_ZONE.hub) == 1)
+            and not (AZS_ZONE and (tonumber(AZS_ZONE.hub) == 1 or AZS_ZONE.zone == "rainbow_road"))
+            and not victoryHolding
         local showDock = s and s.enabled == true and s.spoilsVault ~= false and (AW.active or endFresh)
         dock:SetShown(showDock == true)
         if not showDock then
             if win:IsShown() then win:Hide() end
             return
         end
+        if shellTheme ~= AW.currentTheme then StyleShell(); dirty = true end
         EnsureCurrentRun()
         local pv = AW.previewAll == true
         if pv ~= lastPreview then

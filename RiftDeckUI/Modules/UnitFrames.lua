@@ -13,10 +13,21 @@ local RANK_GEM_SET = {
     rare = true,
 }
 
--- Shared co-op voice & peer latency state (AZS.OnAcct "voice" / "net")
+local PARAGON_ICON = "Interface\\Icons\\INV_Jewelry_Talisman_08"
+local ACCOUNT_ICON = "Interface\\Icons\\Spell_Holy_BorrowedTime"
+local PARAGON_RGB, ACCOUNT_RGB = { 1, .83, .43 }, { .5, .75, 1 }
+
+local function UnitAbsorb(unit)
+    local a = UnitGetTotalAbsorbs and UnitGetTotalAbsorbs(unit) or 0
+    local s = AZS_GetShield and AZS_GetShield(unit) or 0
+    return s > a and s or a
+end
+
+-- Shared co-op voice, peer latency & paragon/account rank state (AZS.OnAcct "voice" / "net")
 local voiceState = { on = false, muted = false, deaf = false, talking = false, peers = {}, count = 0 }
 local playerVoiceInfo = { link = "connected", speaking = false, quiet = false }
 local netPeers = {}
+local netRanks = {}
 
 if AZS and AZS.OnAcct then
     AZS.OnAcct("voice", function(line)
@@ -39,6 +50,11 @@ if AZS and AZS.OnAcct then
         local peers = string.match(msg or "", ";peers=([^;]*)") or ""
         for name, path, ms in string.gmatch(peers, "([^,:]+):([DR]):([^,]*)") do
             netPeers[string.lower(name)] = { name = name, direct = path == "D", ms = tonumber(ms) }
+        end
+        wipe(netRanks)
+        local ranks = string.match(msg or "", ";ranks=([^;]*)") or ""
+        for name, paragon, account in string.gmatch(ranks, "([^,:]+):(%d+):(%d+)") do
+            netRanks[string.lower(name)] = { paragon = tonumber(paragon) or 0, account = tonumber(account) or 0 }
         end
     end)
 end
@@ -121,6 +137,24 @@ local UNIT_SPECS = {
     },
 }
 
+local function ResolveUnitHealthColor(isPlayer, styleKey)
+    local spec = UNIT_SPECS[styleKey or "forged"]
+    if isPlayer then
+        if AZS_Setting and AZS_Setting("healthClassColor") and UnitIsPlayer("player") then
+            local _, class = UnitClass("player")
+            if class then
+                local custom = _G.CUSTOM_CLASS_COLORS
+                local c = (custom and custom[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
+                if c then return c.r, c.g, c.b end
+            end
+        end
+        local p = spec.player
+        return p[1], p[2], p[3]
+    end
+    local t = spec.target
+    return t[1], t[2], t[3]
+end
+
 local function ApplyTipEdge(frame, share)
     local styleKey = (frame.barStyle == "blade") and "blade" or "forged"
     local showTip = share and share > .015 and share < .992
@@ -133,19 +167,21 @@ local function ApplyTipEdge(frame, share)
     local w = frame.health:GetWidth() or 166
     local h = frame.health:GetHeight() or 22
     local xPos = w * share
-    if frame.lastTipX ~= xPos or frame.lastTipStyle ~= styleKey then
+    local r, g, b = ResolveUnitHealthColor(frame.isPlayer, styleKey)
+    if frame.lastTipX ~= xPos or frame.lastTipStyle ~= styleKey
+        or frame.lastTipR ~= r or frame.lastTipG ~= g or frame.lastTipB ~= b then
         frame.lastTipX = xPos
         frame.lastTipStyle = styleKey
+        frame.lastTipR, frame.lastTipG, frame.lastTipB = r, g, b
         local spec = UNIT_SPECS[styleKey]
-        local fillCol = frame.isPlayer and spec.player or spec.target
         frame.tip:SetSize(2, h)
         frame.tip:ClearAllPoints()
         frame.tip:SetPoint("RIGHT", frame.health, "LEFT", xPos, 0)
-        frame.tip:SetVertexColor((1 + fillCol[1]) * .5, (1 + fillCol[2]) * .5, (1 + fillCol[3]) * .5, spec.tipAlpha)
+        frame.tip:SetVertexColor((1 + r) * .5, (1 + g) * .5, (1 + b) * .5, spec.tipAlpha)
         frame.tipGlow:SetSize(spec.tipGlowW, h + 4)
         frame.tipGlow:ClearAllPoints()
         frame.tipGlow:SetPoint("CENTER", frame.health, "LEFT", xPos, 0)
-        frame.tipGlow:SetVertexColor(fillCol[1], fillCol[2], fillCol[3], spec.tipGlowAlpha)
+        frame.tipGlow:SetVertexColor(r, g, b, spec.tipGlowAlpha)
     end
 end
 
@@ -164,8 +200,9 @@ local function StyleUnitLayout(frame, style, hasRes)
 
     health:SetStatusBarTexture(spec.fillTex)
     frame.trail:SetStatusBarTexture(spec.fillTex)
-    local col = isPlayer and spec.player or spec.target
-    health:SetStatusBarColor(col[1], col[2], col[3])
+    local r, g, b = ResolveUnitHealthColor(isPlayer, styleKey)
+    health:SetStatusBarColor(r, g, b)
+    frame.lastHpR, frame.lastHpG, frame.lastHpB = r, g, b
 
     frame:SetSize(spec.w, spec.h)
     portraitSeat:SetSize(spec.portSize, spec.portSize)
@@ -344,10 +381,15 @@ local function BuildUnitFrame(key, point, x)
     frame.tipGlow:Hide()
 
     if isPlayer then
-        frame.bell = Picture(health, MEDIA .. "shared\\fill-forged.blp", "ARTWORK", 1, 4)
+        frame.bell = Picture(health, MEDIA .. "shared\\fill-forged.blp", "ARTWORK", 1, 5)
         frame.bell:SetPoint("BOTTOMLEFT", health, "BOTTOMLEFT", 1, 1)
         frame.bell:SetVertexColor(1, .80, .32, .95)
         frame.bell:Hide()
+        frame.bellFlash = health:CreateTexture(nil, "OVERLAY")
+        frame.bellFlash:SetAllPoints(frame.bell)
+        frame.bellFlash:SetTexture(1, 1, 1, 1)
+        frame.bellFlash:SetBlendMode("ADD")
+        frame.bellFlash:SetAlpha(0)
 
         frame.lowGlow = health:CreateTexture(nil, "OVERLAY")
         frame.lowGlow:SetPoint("TOPLEFT", -2, 2)
@@ -598,13 +640,18 @@ function AW.CreateUnitFrames()
     local vignette = BuildLowHpVignette()
     local vignetteAlpha = 0
 
-    local function UpdateUnit(frame, unit, hp, maximum, level, shield, bell)
+    local function UpdateUnit(frame, unit, hp, maximum, level, shield, bell, bellLeft)
         local editing = (AW.previewAll == true or AW.editing == true)
         if not UnitExists(unit) then
             frame.guid = nil
             frame.portrait:Hide()
             frame.shield:Hide()
-            if frame.bell then frame.bell:Hide() end
+            if frame.bell then
+                frame.bell:Hide()
+                frame.bellActive, frame.bellFadeAt, frame.bellFlashAt, frame.bellEndsAt = false, nil, nil, nil
+                frame.lastBell, frame.lastBellLeft = 0, nil
+                if frame.bellFlash then frame.bellFlash:SetAlpha(0) end
+            end
             if frame.rankGem then frame.rankGem:Hide() end
             if frame.lowGlow then frame.lowGlow:SetAlpha(0) end
             if editing then
@@ -670,15 +717,38 @@ function AW.CreateUnitFrames()
         end
         bell = bell or 0
         if frame.bell then
-            frame.bell:SetShown(bell > 0)
+            local now = GetTime()
             if bell > 0 then
+                local prevBell = frame.lastBell or 0
+                local prevLeft = frame.lastBellLeft
+                if bellLeft ~= nil and (prevLeft ~= bellLeft or bell > prevBell) then
+                    frame.bellEndsAt = now + bellLeft
+                end
+                if bell > prevBell + .5 or (bellLeft and prevLeft and bellLeft > prevLeft + .5) then
+                    frame.bellFlashAt = now
+                end
+                frame.bellFadeAt = nil
+                frame.bellActive = true
                 frame.bell:SetWidth(math.max(1, (frame.health:GetWidth() - 2) * math.min(1, bell / total)))
+                frame.bell:Show()
+            else
+                if frame.bellActive then
+                    frame.bellActive = false
+                    frame.bellFadeAt = now
+                elseif not frame.bellFadeAt then
+                    frame.bell:Hide()
+                end
+                frame.bellEndsAt = nil
             end
+            frame.lastBell = bell
+            frame.lastBellLeft = bellLeft
         end
-        local totalShield = shield + bell
-        if totalShield > 0 then
-            local sCol = shield > 0 and "|cffaee5ff" or "|cffffd47a"
-            frame.value:SetText(Compact(current) .. " " .. sCol .. "(+" .. Compact(totalShield) .. ")|r")
+        if shield > 0 and bell > 0 then
+            frame.value:SetText(Compact(current) .. " |cffaee5ff(+" .. Compact(shield) .. ")|r |cffffd47a(+" .. Compact(bell) .. ")|r")
+        elseif shield > 0 then
+            frame.value:SetText(Compact(current) .. " |cffaee5ff(+" .. Compact(shield) .. ")|r")
+        elseif bell > 0 then
+            frame.value:SetText(Compact(current) .. " |cffffd47a(+" .. Compact(bell) .. ")|r")
         else
             frame.value:SetText(Compact(current))
         end
@@ -820,12 +890,25 @@ function AW.CreateUnitFrames()
         end
     end
 
+    local function SyncPlayerHealthColor()
+        local r, g, b = ResolveUnitHealthColor(true, player.barStyle)
+        if player.lastHpR ~= r or player.lastHpG ~= g or player.lastHpB ~= b then
+            player.lastHpR, player.lastHpG, player.lastHpB = r, g, b
+            player.health:SetStatusBarColor(r, g, b)
+            ApplyTipEdge(player, player.health.shownValue)
+        end
+    end
+    if AZS_ApplyPlayerHealthColor then
+        hooksecurefunc("AZS_ApplyPlayerHealthColor", SyncPlayerHealthColor)
+    end
+
     local function Update(run, now)
+        SyncPlayerHealthColor()
         UpdateUnit(player, "player", tonumber(run.hp), tonumber(run.hpm), tonumber(run.lvl),
-            tonumber(run.sh), tonumber(run.bsh))
+            tonumber(run.sh) or (AZS_GetShield and AZS_GetShield("player") or 0), tonumber(run.bsh), tonumber(run.bsl))
         UpdatePlayerResources(run, now)
         UpdatePlayerVoice()
-        UpdateUnit(target, "target", nil, nil, nil, UnitGetTotalAbsorbs and UnitGetTotalAbsorbs("target"))
+        UpdateUnit(target, "target", nil, nil, nil, UnitAbsorb("target"))
     end
 
     local function Animate(delta, clock)
@@ -834,6 +917,35 @@ function AW.CreateUnitFrames()
         if player:IsShown() then
             SmoothBar(player.health, delta)
             ApplyTipEdge(player, player.health.shownValue)
+            if player.bell then
+                local now = GetTime()
+                if player.bellActive then
+                    if player.bellEndsAt and (player.bellEndsAt - now) < 3 then
+                        player.bell:SetAlpha(.55 + .45 * (.5 + .5 * math.sin(now * 3 * 2 * math.pi)))
+                    else
+                        player.bell:SetAlpha(.95)
+                    end
+                    if player.bellFlashAt and player.bellFlash then
+                        local age = now - player.bellFlashAt
+                        if age >= .3 then
+                            player.bellFlash:SetAlpha(0)
+                            player.bellFlashAt = nil
+                        else
+                            player.bellFlash:SetAlpha(.7 * (1 - age / .3))
+                        end
+                    end
+                elseif player.bellFadeAt then
+                    local age = now - player.bellFadeAt
+                    if age >= .4 then
+                        player.bell:Hide()
+                        player.bell:SetAlpha(.95)
+                        if player.bellFlash then player.bellFlash:SetAlpha(0) end
+                        player.bellFadeAt = nil
+                    else
+                        player.bell:SetAlpha(.95 * (1 - age / .4))
+                    end
+                end
+            end
             if player.lowGlow then
                 local low = hpShare > 0 and hpShare <= .30 and not editing
                 if low then
@@ -869,6 +981,13 @@ function AW.CreateUnitFrames()
         vignette:SetAlpha(0)
         vignette:Hide()
         if player.lowGlow then player.lowGlow:SetAlpha(0) end
+        if player.bell then
+            player.bell:Hide()
+            player.bell:SetAlpha(.95)
+            player.bellActive, player.bellFadeAt, player.bellFlashAt, player.bellEndsAt = false, nil, nil, nil
+            player.lastBell, player.lastBellLeft = 0, nil
+            if player.bellFlash then player.bellFlash:SetAlpha(0) end
+        end
     end
 
     local function ResetOnLeave()
@@ -898,11 +1017,11 @@ end
 local PARTY_MAX_SLOTS, PARTY_SLOT_W, PARTY_SLOT_H, PARTY_STRIDE = 9, 164, 38, 41
 
 local PARTY_PREVIEW = {
-    { name = L("Paladin", "圣骑士"),    class = "PALADIN",     leader = true, hp = .88, pw = .78, shield = .22, icon = "Interface\\Icons\\Ability_Paladin_BeaconOfLight" },
-    { name = L("Mage", "法师"),         class = "MAGE",        hp = 0,   pw = 0,  downed = true, share = .65, icon = "Interface\\Icons\\Spell_Frost_FrostBolt02", debuff = "Interface\\Icons\\Spell_Shadow_SoulLeech_3", debuffName = L("Mortal Wound", "重伤濒死") },
-    { name = L("Death Knight", "死骑"), class = "DEATHKNIGHT", hp = .76, pw = .55, shield = .12, icon = "Interface\\Icons\\Spell_DeathKnight_FrostPresence", debuff = "Interface\\Icons\\Spell_Shadow_PlagueCloud", debuffName = L("Wither Curse", "凋零诅咒") },
-    { name = L("Priest", "牧师"),       class = "PRIEST",      hp = .92, pw = .81, shield = .16, icon = "Interface\\Icons\\Spell_Holy_PowerWordShield" },
-    { name = L("Monk", "武僧"),         class = "MONK",        hp = .95, pw = .70, icon = "Interface\\Icons\\Spell_Nature_Rejuvenation" },
+    { name = L("Paladin", "圣骑士"),    class = "PALADIN",     leader = true, hp = .88, pw = .78, shield = .22, paragon = 142, icon = "Interface\\Icons\\Ability_Paladin_BeaconOfLight" },
+    { name = L("Mage", "法师"),         class = "MAGE",        hp = 0,   pw = 0,  downed = true, share = .65, account = 36, icon = "Interface\\Icons\\Spell_Frost_FrostBolt02", debuff = "Interface\\Icons\\Spell_Shadow_SoulLeech_3", debuffName = L("Mortal Wound", "重伤濒死") },
+    { name = L("Death Knight", "死骑"), class = "DEATHKNIGHT", hp = .76, pw = .55, shield = .12, paragon = 88, icon = "Interface\\Icons\\Spell_DeathKnight_FrostPresence", debuff = "Interface\\Icons\\Spell_Shadow_PlagueCloud", debuffName = L("Wither Curse", "凋零诅咒") },
+    { name = L("Priest", "牧师"),       class = "PRIEST",      hp = .92, pw = .81, shield = .16, account = 24, icon = "Interface\\Icons\\Spell_Holy_PowerWordShield" },
+    { name = L("Monk", "武僧"),         class = "MONK",        hp = .95, pw = .70, paragon = 55, icon = "Interface\\Icons\\Spell_Nature_Rejuvenation" },
 }
 
 local function BuildPartySlot(parent, index)
@@ -1050,6 +1169,22 @@ local function BuildPartySlot(parent, index)
     slot.netText:SetPoint("TOPLEFT", bezel, "BOTTOMLEFT", 14, -1)
     slot.netText:SetJustifyH("LEFT")
     slot.netText:Hide()
+
+    slot.rankText = Text(bezel, "GameFontHighlightSmall", "gold", true)
+    slot.rankText:SetShadowOffset(0, 0)
+    do
+        local rf = slot.rankText:GetFont()
+        if rf then slot.rankText:SetFont(rf, 9, "OUTLINE") end
+    end
+    slot.rankText:SetPoint("TOPRIGHT", bezel, "BOTTOMRIGHT", -3, -1)
+    slot.rankText:SetJustifyH("RIGHT")
+    slot.rankText:Hide()
+
+    slot.rankIcon = bezel:CreateTexture(nil, "OVERLAY")
+    slot.rankIcon:SetSize(10, 10)
+    slot.rankIcon:SetTexCoord(.08, .92, .08, .92)
+    slot.rankIcon:SetPoint("RIGHT", slot.rankText, "LEFT", -2, 0)
+    slot.rankIcon:Hide()
 
     local btn = CreateFrame("Button", nil, slot)
     btn:SetAllPoints()
@@ -1411,7 +1546,7 @@ function AW.CreatePartyFrames()
             slot.power:SetVertexColor(pCol and pCol.r or .24, pCol and pCol.g or .52, pCol and pCol.b or .95)
             slot.power:Show()
 
-            local absorb = UnitGetTotalAbsorbs and UnitGetTotalAbsorbs(unit) or 0
+            local absorb = UnitAbsorb(unit)
             slot.absorbAmt = absorb
             if absorb > 0 then
                 slot.shield:SetWidth(math.max(1, (maxBarW - 2) * math.min(1, absorb / hpm)))
@@ -1450,6 +1585,29 @@ function AW.CreatePartyFrames()
             slot.lastNetText = nil
             slot.netText:Hide()
         end
+
+        local rk = netRanks[lName]
+        local rkLvl, rkIcon, rkRgb = 0, nil, nil
+        if rk and rk.paragon > 0 then
+            rkLvl, rkIcon, rkRgb = rk.paragon, PARAGON_ICON, PARAGON_RGB
+        elseif rk and rk.account > 0 then
+            rkLvl, rkIcon, rkRgb = rk.account, ACCOUNT_ICON, ACCOUNT_RGB
+        end
+        if rkIcon then
+            local rkSig = rkIcon .. ":" .. tostring(rkLvl)
+            if slot.lastRankSig ~= rkSig then
+                slot.lastRankSig = rkSig
+                slot.rankIcon:SetTexture(rkIcon)
+                slot.rankText:SetText(tostring(rkLvl))
+                slot.rankText:SetTextColor(rkRgb[1], rkRgb[2], rkRgb[3])
+            end
+            slot.rankIcon:Show()
+            slot.rankText:Show()
+        elseif slot.rankText:IsShown() then
+            slot.lastRankSig = nil
+            slot.rankIcon:Hide()
+            slot.rankText:Hide()
+        end
         slot:Show()
     end
     local function PaintPreview(slot, p)
@@ -1461,6 +1619,25 @@ function AW.CreatePartyFrames()
         slot.absorbAmt = 0
         PaintVoiceBadge(slot.voiceBadge, nil)
         if slot.netText:IsShown() then slot.lastNetText = nil; slot.netText:Hide() end
+        if p.paragon and p.paragon > 0 then
+            slot.lastRankSig = nil
+            slot.rankIcon:SetTexture(PARAGON_ICON)
+            slot.rankText:SetText(tostring(p.paragon))
+            slot.rankText:SetTextColor(PARAGON_RGB[1], PARAGON_RGB[2], PARAGON_RGB[3])
+            slot.rankIcon:Show()
+            slot.rankText:Show()
+        elseif p.account and p.account > 0 then
+            slot.lastRankSig = nil
+            slot.rankIcon:SetTexture(ACCOUNT_ICON)
+            slot.rankText:SetText(tostring(p.account))
+            slot.rankText:SetTextColor(ACCOUNT_RGB[1], ACCOUNT_RGB[2], ACCOUNT_RGB[3])
+            slot.rankIcon:Show()
+            slot.rankText:Show()
+        else
+            slot.lastRankSig = nil
+            slot.rankIcon:Hide()
+            slot.rankText:Hide()
+        end
 
         SetPortraitToTexture(slot.portrait:GetName(), p.icon)
         if slot.isLeader then slot.leader:Show() else slot.leader:Hide() end
@@ -1701,7 +1878,7 @@ function AW.CreatePartyFrames()
                 local dst = slot.health.targetValue or 1
                 local cur = slot.health.shownValue or dst
                 if cur ~= dst then
-                    if math.abs(cur - dst) < .004 then
+                    if (AW.SmoothHealthEnabled and not AW.SmoothHealthEnabled()) or math.abs(cur - dst) < .004 then
                         cur = dst
                     else
                         cur = cur + (dst - cur) * math.min(1, delta * 14)
